@@ -1322,7 +1322,6 @@ text{font-family:-apple-system,"Segoe UI","Noto Sans TC","Microsoft JhengHei",He
 def ibuf_wave(stall=False):
     """Rising-edge samples from tb_early, with optional AR backpressure at cycle 35."""
     start, count = (35, 5) if stall else (29, 9)
-    x, w = 155, 810 // count
     title = 'Loop exit with AXI backpressure' if stall else 'IBUF timing in a three-iteration loop'
     phases = ([(2, 'Address held', '#fff8c5'), (1, 'AR accepted', '#ddf4ff'),
                (1, 'Data returned', '#ddf4ff'), (1, 'Execute', '#dafbe1')] if stall else
@@ -1343,6 +1342,15 @@ def ibuf_wave(stall=False):
              ('ibuf_hit', '001111000'), ('i_araddr', '0x18 - - - - - 0x1C - -'),
              ('i_arvalid', '100000100'), ('i_arready', '101010101'),
              ('i_rvalid', '010000010'), ('i_rready', '010000010')])
+    note = ('The address stays at 0x1C until ARVALID and ARREADY are both high in cycle 37.'
+            if stall else 'A hit loads the next instruction at the rising edge. A dash marks an inactive field.')
+    return timing_svg(start, count, title, 'tb_early   /   FETCH_EARLY = 2', phases, rows, note)
+
+
+def timing_svg(start, count, title, subtitle, phases, rows, note):
+    assert sum(n for n, _, _ in phases) == count
+    x, w = 155, 810 // count
+    w -= w % 2
     bottom = 114 + 32 * len(rows)
     svg = [f'<svg class="fig" viewBox="0 0 980 {bottom+40}" role="img" aria-label="{title}"><defs></defs>']
     def label(a, b, value, size=14, anchor='middle', color='#1f2328'):
@@ -1351,7 +1359,7 @@ def ibuf_wave(stall=False):
     def path(d, color='#0969da'):
         svg.append(f'<path d="{d}" fill="none" stroke="{color}" stroke-width="2.2"/>')
     label(16, 24, title, 18, 'start')
-    label(965, 24, 'tb_early   /   FETCH_EARLY = 2', 13, 'end', '#59636e')
+    label(965, 24, subtitle, 13, 'end', '#59636e')
     a = x
     for n, name, color in phases:
         svg.append(f'<rect x="{a}" y="36" width="{n*w}" height="{bottom-36}" fill="{color}" opacity=".45"/>')
@@ -1381,28 +1389,122 @@ def ibuf_wave(stall=False):
                 else:
                     svg.append(f'<path d="M{a} {y} l5 -12 h{w-10} l5 12 -5 12 h{10-w} Z" '
                                'fill="#fff" stroke="#8c959f"/>')
-                    label(a+w//2, y+4, value, 13)
+                    label(a+w//2, y+4, value, 12 if w < 90 else 13)
         else:
             assert len(values) == count
             d = f'M{x} {y+8-16*int(values[0])}'
             for i, bit in enumerate(values):
                 d += f' V{y+8-16*int(bit)} H{x+(i+1)*w}'
-            path(d, '#1a7f37' if name == 'ibuf_hit' else '#0969da')
-    note = ('The address stays at 0x1C until ARVALID and ARREADY are both high in cycle 37.'
-            if stall else 'A hit loads the next instruction at the rising edge. A dash marks an inactive field.')
+            path(d, '#1a7f37' if name == 'ibuf_hit' or name.endswith(' hit') else '#0969da')
     label(16, bottom+25, note, 14, 'start', '#424a53')
     return ''.join(svg) + '</svg>'
+
+
+def fetch_waves():
+    """M0A rising-edge samples produced by make fetch-timing."""
+    traces = {}
+    with open(os.path.join(DOCS, 'm0a', 'fetch.csv'), encoding='utf-8') as f:
+        for row in csv.DictReader(f):
+            traces.setdefault(row['mode'], {})[int(row['cycle'])] = row
+    colors = ['#ddf4ff', '#dafbe1', '#fff8c5']
+    insns = {'00300213': 'ADDI', 'fff20213': 'ADDI', 'fe021ee3': 'BNE',
+             '0000100f': 'FENCE.I', '00000013': 'NOP'}
+    def addr(value):
+        return f'0x{int(value,16) & 0xffff:02X}'
+
+    def panel(mode, start, title, subtitle, phases, note):
+        count = sum(n for n, _, _ in phases)
+        samples = [traces[mode][i] for i in range(start, start+count)]
+        def bus(label, value):
+            return label, ' '.join(value(r) for r in samples)
+        def bit(label, key):
+            return label, ''.join(r[key] for r in samples)
+        def pc(r):
+            return addr(r['pc'])
+        def op(r):
+            if r['state'] != '3':
+                return '-'
+            if mode == 'rvc' and pc(r) in ('0x10','0x12'):
+                return 'C.NOP'
+            return insns.get(r['ir'], 'JAL' if r['ir'].endswith('6f') else '?')
+        def branch(r):
+            if op(r) != 'BNE':
+                return '-'
+            return 'Taken' if pc(traces[mode][int(r['cycle'])+1]) == '0x14' else 'Exit'
+        rows = [bus('State', lambda r: ['RESET','FETCH_AR','FETCH_R','EXEC'][int(r['state'])]),
+                bus('PC offset' if mode == 'sram' else 'PC', pc), bus('Instruction', op)]
+        if mode in ('small','tiny','performance','sram'):
+            rows.append(bus('Branch', branch))
+        if mode == 'rvc':
+            rows.extend([bit('early_cexec','cexec'), bit('fence_i_o','fence')])
+        if mode == 'balanced':
+            rows.append(bus('Fill way', lambda r: 'Way'+str(int(r['row'])//64) if r['fill']=='1' else '-'))
+        if mode not in ('wrap','incr','tiny'):
+            rows.append(bus('IBUF write PC', lambda r: pc(r) if r['fill']=='1' else '-'))
+        rows.extend([bit('ibuf_hit','hit'),
+                     bus('i_araddr', lambda r: addr(r['ia']) if r['iv']=='1' else '-'),
+                     bit('i_arvalid','iv'), bit('i_arready','ir_ready'), bit('i_rvalid','rv'), bit('i_rready','rr')])
+        if mode in ('wrap','incr'):
+            # Only a hit can accept a CPU request without an external AR here.
+            l1 = ''.join('1' if r['iv']==r['ir_ready']=='1' and r['av']=='0' else '0' for r in samples)
+            rows.extend([('L1 read hit', l1), bus('AXI AR address', lambda r: addr(r['araddr']) if r['av']=='1' else '-'),
+                         bus('AXI R beat', lambda r: 'W'+str(int(r['ra'],16)//4) if r['rvalid']=='1' else '-'),
+                         bit('AXI RLAST','last')])
+        if mode == 'sram':
+            rows.append(bit('AXI ARVALID','av'))
+        return timing_svg(start, count, title, subtitle, [(n,t,colors[c]) for n,t,c in phases], rows, note)
+
+    loop = [(2,'Cold fill',0),(4,'Four L0 hits',1),(3,'Exit and fetch',2)]
+    yield 'tiny', panel('tiny',5,'Tiny  /  Branch without an IBUF','FETCH_EARLY = 1',
+        [(2,'Sequential',0),(3,'Branch and fetch',2),(2,'Sequential',0),(2,'Branch',2)],
+        'The taken BNE in cycle 7 uses FETCH_AR in cycle 8. Its target executes in cycle 10.')
+    yield 'small', panel('small',5,'Small  /  A three-iteration loop','128 entries   /   Direct mapped',loop,
+        'Cycle 7 fills the branch and hits the loop target. Repeated hits skip redundant writes.')
+    yield 'balanced', panel('balanced',3,'Balanced  /  Two targets share one set','128 entries   /   Two ways',
+        [(2,'Way 0',0),(2,'Way 1',0),(5,'All three targets now hit',1)],
+        '0x10 and 0x110 use set 8 in different ways. The third jump at 0x1C returns to 0x10.')
+    yield 'performance', panel('performance',7,'Performance  /  Loop exit under backpressure','256 entries   /   Two ways',
+        [(4,'Four L0 hits',1),(2,'AR stalled',2),(3,'Accept, read, execute',0)],
+        'The CPU holds 0x1C and ARVALID from cycle 11 through the handshake in cycle 13.')
+    yield 'sram', panel('sram',5,'Local SRAM  /  Single-word bypass','Base 0x80000000   /   40 KiB code',loop,
+        'Add the base to every address. An L0 miss issues a single read with ARLEN = 0.')
+    yield 'rvc', panel('rvc',3,'RVC and FENCE.I  /  Parcel reuse and invalidation','128 entries   /   Two ways',
+        [(3,'Two parcels, one word',1),(3,'Flush and fetch',2),(3,'Cold jump target',0)],
+        'C.NOP at 0x12 uses the saved upper halfword. FENCE.I clears L0 before the jump back.')
+    yield 'wrap', panel('wrap',1,'Performance AXI  /  WRAP8 early restart','1 KiB L1   /   Two ways',
+        [(2,'W4 first',0),(2,'Wait for W5',2),(3,'L1 responses',0),(3,'L0 hits',1)],
+        'W4 returns in cycle 2. The CPU executes in cycle 3 while the burst continues through cycle 9.')
+    yield 'incr', panel('incr',1,'Performance AXI  /  INCR8 early restart','1 KiB L1   /   Two ways',
+        [(5,'Line base through W3',2),(2,'W4 ready',0),(3,'Read W5 from L1',1)],
+        'The same request for 0x10 starts at 0x00. W4 returns in cycle 6 and executes in cycle 7.')
+
+    rows = []
+    for key, label in [('direct','Direct'), ('xor','XOR'), ('balanced','Two-way'), ('victim','Victim 8')]:
+        seq = [traces[key][i] for i in range(3,12)]
+        rows.append((label+' EXEC', ' '.join(addr(r['pc']) if r['state']=='3' else '-' for r in seq)))
+        rows.append((label+' hit', ''.join(r['hit'] for r in seq)))
+        rows.append((label+' AR', ''.join(r['iv'] for r in seq)))
+    rows.append(('Victim slot hit', ''.join(r['victim'] for r in (traces['victim'][i] for i in range(3,12)))))
+    yield 'conflict', timing_svg(3,9,'Index conflict  /  Three jumps, four L0 policies','128 main entries',
+        [(4,'Fill 0x10 and 0x110',colors[0]),(2,'Return to 0x10',colors[2]),(3,'Next iteration',colors[1])], rows,
+        'AR is CPU ARVALID. A dash in EXEC marks a fetch cycle. Victim hits are included in the total hit signal.')
 
 
 def write_svgs():
     """GitHub 以 <img> 顯示 SVG，不吃頁面 CSS：輸出內嵌樣式、白底的獨立檔。"""
     os.makedirs(os.path.join(DOCS, 'img'), exist_ok=True)
+    for key, svg in fetch_waves():
+        save_svg('m0a_fetch_' + key + '.svg', svg)
     for name, svg in (('soc_toplevel.svg', SOC_SVG), ('rv32_architecture.svg', RV32_ARCH_SVG), ('m0a_architecture.svg', m0a_architecture()), ('ibuf_architecture.svg', IBUF_ARCH_SVG), ('cpu_block.svg', CPU_SVG), ('cpu_fsm.svg', FSM_SVG), ('ibuf_loop.svg', ibuf_wave()), ('ibuf_stall.svg', ibuf_wave(True)), ('cpu_dcls.svg', DCLS_SVG), ('fusa_flow.svg', FUSA_SVG)):
-        svg = svg.strip().replace(' class="fig"', ' xmlns="http://www.w3.org/2000/svg"', 1)
-        vb = re.search(r'viewBox="0 0 (\d+) (\d+)"', svg)
-        svg = svg.replace('<defs>', SVG_STYLE + '<rect class="bgr" width="%s" height="%s"/><defs>' % vb.groups(), 1)
-        with open(os.path.join(DOCS, 'img', name), 'w', encoding='utf-8') as f:
-            f.write(svg + '\n')
+        save_svg(name, svg)
+
+
+def save_svg(name, svg):
+    svg = svg.strip().replace(' class="fig"', ' xmlns="http://www.w3.org/2000/svg"', 1)
+    vb = re.search(r'viewBox="0 0 (\d+) (\d+)"', svg)
+    svg = svg.replace('<defs>', SVG_STYLE + '<rect class="bgr" width="%s" height="%s"/><defs>' % vb.groups(), 1)
+    with open(os.path.join(DOCS, 'img', name), 'w', encoding='utf-8') as f:
+        f.write(svg + '\n')
 
 
 def m0a_home():
@@ -1446,7 +1548,7 @@ Magpie M0A 是非管線化、多週期 RV32IMC 處理器與參考 SoC，可選�
 
 **本地 SRAM** 使用 256 筆 Compact IBUF 配合旁路，模擬效能由 1.528 升至 **2.549 CoreMark/MHz**。**16-cycle AXI** 使用雙路 L0、雙路 L1 與 WRAP8 可達 **2.419 CoreMark/MHz**。
 
-[完整測試與重現指令](docs/m0a/p456.md) · [P2/P3 快取比較](docs/m0a/p23.md) · [P1 本地旁路與 latch](docs/m0a/p1.md) · [前期評估](docs/m0a/README.md)
+[指令取指時序](#指令取指時序) · [完整測試與重現指令](docs/m0a/p456.md) · [P2/P3 快取比較](docs/m0a/p23.md) · [P1 本地旁路與 latch](docs/m0a/p1.md) · [前期評估](docs/m0a/README.md)
 
 ## 建議組態
 
@@ -1510,6 +1612,77 @@ Tiny 對應原有 `M0_CONFIG=1` 的無 IBUF 單核，週期與 [P1 Small](docs/m
 - **Performance AXI** 在兩個角落的最差 hold 路徑皆從回填基址暫存器到 SRAM 寫入位址。降低時脈頻率無法消除這類短路徑問題。
 
 [高速合成與面積 CSV](docs/m0a/M0A_timing.csv) · [各類路徑與 hold CSV](docs/m0a/M0A_paths.csv) · [關鍵路徑各段延遲 CSV](docs/m0a/M0A_path_stages.csv)
+
+## 指令取指時序
+
+下圖沿用 [M0 的 IBUF 時序圖](https://github.com/WiSilicon-IP/Magpie_M0/blob/18547b0/docs/img/ibuf_loop.svg) 樣式。每欄代表一個 clock cycle，右側上升緣取樣。`EXEC` 欄的 PC 是正在執行的指令，`ibuf_hit` 對應下一個 PC，`IBUF write PC` 則是當拍寫入的指令。破折號表示該欄無有效值。CPU 端用 `i_*`，取指橋下游用 `AXI`。地址與資料各在 VALID 和 READY 同為 1 時傳送。
+
+| 組態 | 觀察事件 | 本例中的指令時序 |
+|---|---|---|
+| [Tiny](docs/img/m0a_fetch_tiny.svg) | 無 L0，條件分支 | 第 7 拍 BNE 成立，第 10 拍執行目標 |
+| [Small](docs/img/m0a_fetch_small.svg) | L0 直接映射 | 第 7 拍 BNE 命中，第 8 拍執行目標 |
+| [Balanced](docs/img/m0a_fetch_balanced.svg) | 同組不同路 | 第 7 拍跳回，第 8 拍執行 0x10 |
+| [Performance](docs/img/m0a_fetch_performance.svg) | 離開迴圈時 AR 受阻 | 第 11 拍發出請求，第 13 拍握手，第 15 拍執行 |
+| [Performance AXI](docs/img/m0a_fetch_wrap.svg) | L0 和 L1 都未命中 | 請求 W4，WRAP8 第 3 拍執行，INCR8 第 7 拍執行 |
+
+### Tiny 與 Small 的分支差異
+
+兩者執行同一段三次迴圈。Tiny 的 `FETCH_EARLY=1` 允許循序提前取指。條件分支經過 `FETCH_AR`、`FETCH_R` 才回到 `EXEC`。
+
+![Tiny branch and single-word fetch](docs/img/m0a_fetch_tiny.svg)
+
+Small 在第 5 拍填入 0x14，第 7 拍執行 0x18 的 BNE 時已能命中 0x14。第 7–10 拍連續四次命中，已存在的指令略過重寫。第 11 拍分支不成立，0x1C 未命中，當拍送出地址。
+
+![Small loop hits and fall-through miss](docs/img/m0a_fetch_small.svg)
+
+<details>
+<summary>Balanced、直接映射、XOR 與 Victim 的索引衝突比較</summary>
+
+三條 JAL 依序跳轉 0x10 → 0x110 → 0x1C → 0x10。Balanced 將前兩條放入第 8 組的不同路，第 7 拍查詢 0x10 時仍可命中。
+
+![Balanced two-way IBUF fills](docs/img/m0a_fetch_balanced.svg)
+
+四種模式的主陣列均有 128 筆。直接映射的 0x110 會覆蓋 0x10，第 7 拍必須再次讀取。XOR 將這兩個 PC 分到不同索引，雙路可同時保存兩者。Victim 8 在第 7 拍從被替換的項目命中，等到第 8 拍執行該指令時才交換回主陣列。這些結果取決於本例的地址分布。
+
+![Direct, XOR, two-way and victim timing](docs/img/m0a_fetch_conflict.svg)
+
+</details>
+
+<details>
+<summary>Performance 的 AXI 地址等待與本地 SRAM 旁路</summary>
+
+Performance 在第 11 拍離開迴圈，測試平台將 ARREADY 拉低兩拍。CPU 在等待期間保持 ARVALID 和地址 0x1C，直到第 13 拍握手。第 14 拍接收資料，第 15 拍執行。
+
+![Performance address backpressure](docs/img/m0a_fetch_performance.svg)
+
+本地 SRAM 範例使用 256 筆直接映射 L0，開啟前 40 KiB 程式區。圖中地址均為相對 0x80000000 的偏移。未命中時旁路 L1，送出單字讀取，命中時無外部 AR。
+
+![Executable SRAM single-word bypass](docs/img/m0a_fetch_sram.svg)
+
+</details>
+
+### Performance AXI 的 WRAP8 與 INCR8
+
+兩圖使用相同的 32 B cache line，首筆延遲一拍，之後每拍一個 32 位元 word。第 1 拍 CPU 要求 0x10，即 W4。Early Restart 讓 CPU 在收到所需 word 後即可執行，橋接器仍會接收剩下的資料直到 RLAST。
+
+**WRAP8** 從 W4 開始。第 2 拍收到 W4，第 3 拍執行，此時 W5 正在回填。第 4 拍 W5 已有效，L1 接受讀取，第 5 拍回應。第 8 拍的 JAL 命中 L0，外部 burst 到第 9 拍才結束。
+
+![WRAP8 critical word first and L1 hits during refill](docs/img/m0a_fetch_wrap.svg)
+
+**INCR8** 從 0x00 的 W0 開始，第 6 拍才取得 W4，第 7 拍執行。兩種模式各使用一次外部 AR，這個例子的首次執行相差四拍。若要求 W0，兩者第一筆都會回傳 W0。
+
+![INCR8 line refill and early restart](docs/img/m0a_fetch_incr.svg)
+
+<details>
+<summary>RVC 半字重用與 FENCE.I 失效</summary>
+
+第 3 拍的 `early_cexec` 讓第 4 拍直接執行同一字高半部的 C.NOP，這次重用來自半字緩衝，`ibuf_hit` 維持 0。第 6 拍執行 FENCE.I 清除 L0，第 9 拍 JAL 跳回 0x10 時須重新讀取。
+
+![RVC parcel reuse and FENCE.I invalidation](docs/img/m0a_fetch_rvc.svg)
+
+</details>
+
+在專案根目錄執行 `make fetch-timing`，以 Verilator 重新產生 [11 組逐拍資料](docs/m0a/fetch.csv)與時序圖。[測試平台](dv/cpu/tb_m0a_fetch.sv) 直接連接 CPU、取指橋與單一未完成交易的記憶體模型，未加入 SoC 仲裁。圖中拍數適用於這組指令和握手條件。
 
 ## P4 · Compact IBUF 與寫入抑制
 

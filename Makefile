@@ -231,3 +231,11 @@ perf-p5-sweep:
 
 perf-p6-sweep:
 	@$(call run_dv,$(PY) dv/perf/run_data_sweep.py --jobs $(or $(JOBS),6))
+
+.PHONY: fetch-timing
+fetch-timing:
+	@$(call run_dv,verilator --binary --timing --assert -Wno-PINMISSING -j 4 \
+	  --top-module tb_m0a_fetch --Mdir build/m0a_fetch -Irtl rtl/*.v \
+	  soc/rtl/m0_axi_ifetch.v dv/cpu/tb_m0a_fetch.sv && \
+	  build/m0a_fetch/Vtb_m0a_fetch >build/m0a_fetch/samples.log && \
+	  $(PY) docs/refresh_fetch.py build/m0a_fetch/samples.log)

@@ -6,7 +6,7 @@ Magpie M0A 是非管線化、多週期 RV32IMC 處理器與參考 SoC，可選�
 
 **本地 SRAM** 使用 256 筆 Compact IBUF 配合旁路，模擬效能由 1.528 升至 **2.549 CoreMark/MHz**。**16-cycle AXI** 使用雙路 L0、雙路 L1 與 WRAP8 可達 **2.419 CoreMark/MHz**。
 
-[完整測試與重現指令](docs/m0a/p456.md) · [P2/P3 快取比較](docs/m0a/p23.md) · [P1 本地旁路與 latch](docs/m0a/p1.md) · [前期評估](docs/m0a/README.md)
+[指令取指時序](#指令取指時序) · [完整測試與重現指令](docs/m0a/p456.md) · [P2/P3 快取比較](docs/m0a/p23.md) · [P1 本地旁路與 latch](docs/m0a/p1.md) · [前期評估](docs/m0a/README.md)
 
 ## 建議組態
 
@@ -78,6 +78,77 @@ FF 與 SS 分別以 0.55 ns、1.00 ns 重新合成，再以 0.01 ns 步進搜尋
 - **Performance AXI** 在兩個角落的最差 hold 路徑皆從回填基址暫存器到 SRAM 寫入位址。降低時脈頻率無法消除這類短路徑問題。
 
 [高速合成與面積 CSV](docs/m0a/M0A_timing.csv) · [各類路徑與 hold CSV](docs/m0a/M0A_paths.csv) · [關鍵路徑各段延遲 CSV](docs/m0a/M0A_path_stages.csv)
+
+## 指令取指時序
+
+下圖沿用 [M0 的 IBUF 時序圖](https://github.com/WiSilicon-IP/Magpie_M0/blob/18547b0/docs/img/ibuf_loop.svg) 樣式。每欄代表一個 clock cycle，右側上升緣取樣。`EXEC` 欄的 PC 是正在執行的指令，`ibuf_hit` 對應下一個 PC，`IBUF write PC` 則是當拍寫入的指令。破折號表示該欄無有效值。CPU 端用 `i_*`，取指橋下游用 `AXI`。地址與資料各在 VALID 和 READY 同為 1 時傳送。
+
+| 組態 | 觀察事件 | 本例中的指令時序 |
+|---|---|---|
+| [Tiny](docs/img/m0a_fetch_tiny.svg) | 無 L0，條件分支 | 第 7 拍 BNE 成立，第 10 拍執行目標 |
+| [Small](docs/img/m0a_fetch_small.svg) | L0 直接映射 | 第 7 拍 BNE 命中，第 8 拍執行目標 |
+| [Balanced](docs/img/m0a_fetch_balanced.svg) | 同組不同路 | 第 7 拍跳回，第 8 拍執行 0x10 |
+| [Performance](docs/img/m0a_fetch_performance.svg) | 離開迴圈時 AR 受阻 | 第 11 拍發出請求，第 13 拍握手，第 15 拍執行 |
+| [Performance AXI](docs/img/m0a_fetch_wrap.svg) | L0 和 L1 都未命中 | 請求 W4，WRAP8 第 3 拍執行，INCR8 第 7 拍執行 |
+
+### Tiny 與 Small 的分支差異
+
+兩者執行同一段三次迴圈。Tiny 的 `FETCH_EARLY=1` 允許循序提前取指。條件分支經過 `FETCH_AR`、`FETCH_R` 才回到 `EXEC`。
+
+![Tiny branch and single-word fetch](docs/img/m0a_fetch_tiny.svg)
+
+Small 在第 5 拍填入 0x14，第 7 拍執行 0x18 的 BNE 時已能命中 0x14。第 7–10 拍連續四次命中，已存在的指令略過重寫。第 11 拍分支不成立，0x1C 未命中，當拍送出地址。
+
+![Small loop hits and fall-through miss](docs/img/m0a_fetch_small.svg)
+
+<details>
+<summary>Balanced、直接映射、XOR 與 Victim 的索引衝突比較</summary>
+
+三條 JAL 依序跳轉 0x10 → 0x110 → 0x1C → 0x10。Balanced 將前兩條放入第 8 組的不同路，第 7 拍查詢 0x10 時仍可命中。
+
+![Balanced two-way IBUF fills](docs/img/m0a_fetch_balanced.svg)
+
+四種模式的主陣列均有 128 筆。直接映射的 0x110 會覆蓋 0x10，第 7 拍必須再次讀取。XOR 將這兩個 PC 分到不同索引，雙路可同時保存兩者。Victim 8 在第 7 拍從被替換的項目命中，等到第 8 拍執行該指令時才交換回主陣列。這些結果取決於本例的地址分布。
+
+![Direct, XOR, two-way and victim timing](docs/img/m0a_fetch_conflict.svg)
+
+</details>
+
+<details>
+<summary>Performance 的 AXI 地址等待與本地 SRAM 旁路</summary>
+
+Performance 在第 11 拍離開迴圈，測試平台將 ARREADY 拉低兩拍。CPU 在等待期間保持 ARVALID 和地址 0x1C，直到第 13 拍握手。第 14 拍接收資料，第 15 拍執行。
+
+![Performance address backpressure](docs/img/m0a_fetch_performance.svg)
+
+本地 SRAM 範例使用 256 筆直接映射 L0，開啟前 40 KiB 程式區。圖中地址均為相對 0x80000000 的偏移。未命中時旁路 L1，送出單字讀取，命中時無外部 AR。
+
+![Executable SRAM single-word bypass](docs/img/m0a_fetch_sram.svg)
+
+</details>
+
+### Performance AXI 的 WRAP8 與 INCR8
+
+兩圖使用相同的 32 B cache line，首筆延遲一拍，之後每拍一個 32 位元 word。第 1 拍 CPU 要求 0x10，即 W4。Early Restart 讓 CPU 在收到所需 word 後即可執行，橋接器仍會接收剩下的資料直到 RLAST。
+
+**WRAP8** 從 W4 開始。第 2 拍收到 W4，第 3 拍執行，此時 W5 正在回填。第 4 拍 W5 已有效，L1 接受讀取，第 5 拍回應。第 8 拍的 JAL 命中 L0，外部 burst 到第 9 拍才結束。
+
+![WRAP8 critical word first and L1 hits during refill](docs/img/m0a_fetch_wrap.svg)
+
+**INCR8** 從 0x00 的 W0 開始，第 6 拍才取得 W4，第 7 拍執行。兩種模式各使用一次外部 AR，這個例子的首次執行相差四拍。若要求 W0，兩者第一筆都會回傳 W0。
+
+![INCR8 line refill and early restart](docs/img/m0a_fetch_incr.svg)
+
+<details>
+<summary>RVC 半字重用與 FENCE.I 失效</summary>
+
+第 3 拍的 `early_cexec` 讓第 4 拍直接執行同一字高半部的 C.NOP，這次重用來自半字緩衝，`ibuf_hit` 維持 0。第 6 拍執行 FENCE.I 清除 L0，第 9 拍 JAL 跳回 0x10 時須重新讀取。
+
+![RVC parcel reuse and FENCE.I invalidation](docs/img/m0a_fetch_rvc.svg)
+
+</details>
+
+在專案根目錄執行 `make fetch-timing`，以 Verilator 重新產生 [11 組逐拍資料](docs/m0a/fetch.csv)與時序圖。[測試平台](dv/cpu/tb_m0a_fetch.sv) 直接連接 CPU、取指橋與單一未完成交易的記憶體模型，未加入 SoC 仲裁。圖中拍數適用於這組指令和握手條件。
 
 ## P4 · Compact IBUF 與寫入抑制
 
