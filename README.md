@@ -12,6 +12,7 @@ Magpie M0A 是非管線化、多週期 RV32IMC 處理器與參考 SoC，可選�
 
 | 組態 | L0 IBUF | L1 I-Cache | 適用情境 |
 |---|---|---|---|
+| **Tiny** | 關閉 | 關閉 | 面積優先，單筆取指 |
 | Small | Compact 128 | 關閉 | 本地記憶體、面積優先 |
 | Balanced | Compact 128，雙路 | 選配 | 平衡面積與執行效率 |
 | Performance | Compact 256，雙路 | 1 KiB 雙路，WRAP8 | 高延遲 AXI |
