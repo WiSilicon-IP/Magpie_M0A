@@ -1374,9 +1374,9 @@ def write_readme(soc, fpga, ref, wave, links, t_main, mul_c, div_c, board_log):
     u_d = util(p('build', 'fpga', 'dcls', 'utilization.rpt'))
     md = """# Magpie M0A
 
-**架構評估階段** · [分階段改善計畫與 102 組量測](docs/m0a/README.md)
+**P1 · Latch GPR / IBUF + Local Memory Fast Bypass** · [架構、實測與重現指令](docs/m0a/p1.md) · [前期 102 組評估](docs/m0a/README.md)
 
-本專案從 Magpie M0 `18547b0` 建立。主分支保留 M0 的非管線化 RTL，`experiment/axi` 分支提供效能實驗。下方是原版 M0 的說明與驗證紀錄，M0A 的新組態尚未定案。
+ASIC 具名組態預設啟用 P1。Performance 採 256 筆 latch IBUF，本地 ROM 實測 2.547 CoreMark/MHz。相同 256 筆容量下，28 nm LVT 單核 DC 面積較 FF 版減少 30.1%。FPGA 與原版相容設定仍使用 FF。以下保留 Magpie M0 基準文件，舊版圖表及功能安全紀錄僅對應 M0。
 
 ---
 

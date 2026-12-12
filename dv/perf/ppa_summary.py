@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """Validate DC and CoreMark runs and export a library-independent CSV."""
+import argparse
 import csv
 import json
 import re
-from run_ppa import CORNERS, DEPTH, ROOT
+from run_ppa import CORNERS, DEPTH, P1_DEPTH, ROOT
 
 BUILD = ROOT / 'build'
 
@@ -13,13 +14,16 @@ def power(report, label):
     return float(value) * {'nW': 0.001, 'uW': 1, 'mW': 1000}[unit]
 
 
-def rows():
-    for profile in DEPTH:
+def rows(p1=False):
+    for profile in (P1_DEPTH if p1 else DEPTH):
         sim = json.loads((BUILD / 'perf' / profile / 'coremark.json').read_text())
         single, dual = (sim['results'][key] for key in ('single', 'dcls'))
         if single != dual or single['status'] != 'PASS' or sim['profile'] != profile:
             raise ValueError(f'CoreMark mismatch for {profile}')
         for run, (corner, _) in CORNERS.items():
+            if p1 and run != 'lvt' and not (
+                    run == 'svt-ssm40' and profile in ('p1256', 'p1ff256')):
+                continue
             d = BUILD / 'ppa' / run / profile
             svt = run.startswith('svt')
             for name in (['dc.log', 'saif.log'] if svt else ['dc.log']):
@@ -51,8 +55,11 @@ def rows():
 
 
 if __name__ == '__main__':
-    results = list(rows())
-    output = BUILD / 'ppa/summary.csv'
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--p1', action='store_true')
+    args = parser.parse_args()
+    results = list(rows(args.p1))
+    output = BUILD / 'ppa' / ('p1.csv' if args.p1 else 'summary.csv')
     with output.open('w', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=results[0], lineterminator='\n')
         writer.writeheader()

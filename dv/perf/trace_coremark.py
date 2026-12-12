@@ -17,7 +17,7 @@ def trace(profile):
     out = src / 'single'
     obj = out / 'trace'
     subprocess.run(['verilator', '--binary', '--timing', '--trace-saif', '--trace-depth', '5',
-                    '--trace-max-array', '128', '--trace-max-width', '8192',
+                    '--trace-max-array', '256', '--trace-max-width', '16384',
                     '-O3', '-Wno-fatal', '-Wno-lint', '-Wno-style', '--top-module', 'tb_perf',
                     '--Mdir', obj, '-j', '4', '-Idv/soc', '-Irtl', '+define+PERF_TRACE',
                     '+define+PERF_' + profile.upper(), '-f', out / 'files.f', 'dv/perf/tb_perf.sv'],

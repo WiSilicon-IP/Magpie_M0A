@@ -41,6 +41,8 @@ if {$fast} {
 write -format ddc -hierarchy -output mapped.ddc
 report_area -nosplit > area.rpt
 report_qor > qor.rpt
+report_area -hierarchy -nosplit > hierarchy.rpt
+report_reference -hierarchy -nosplit > reference.rpt
 set f [open summary.txt w]
 if {$fast} {
     # Search the mapped netlist, scaling both interface budgets at every step.

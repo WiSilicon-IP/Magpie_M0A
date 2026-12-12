@@ -19,7 +19,7 @@ endmodule
 module tb_burst_soc;
   bit clk, reset_n;
   wire dcls_err;
-  magpie_m0_top #(.M0_CONFIG(3), .I_BURST(1), .I_CACHE_SRAM(1)) dut (
+  magpie_m0_top #(.M0_CONFIG(3), .I_BURST(1), .I_LOCAL_ROM_KB(0), .I_CACHE_SRAM(1)) dut (
     .clk(clk), .reset_n(reset_n), .uart_rx_i(1'b1), .gpio_i(0),
     .i2c_scl_i(1'b1), .i2c_sda_i(1'b1), .dcls_err_o(dcls_err),
     .dcls_selftest_i(1'b0), .dcls_err_clr_i(1'b0), .dcls_fi_i(1'b0),

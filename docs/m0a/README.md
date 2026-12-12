@@ -1,10 +1,12 @@
 # Magpie M0A 分階段效能改善計畫
 
-## 建議先做的決定
+[P1 實作與驗證結果](p1.md) 已獨立整理。以下為導入 P1 之前的架構評估。
+
+## 初始評估
 
 保留 M0 的非管線化執行、RV32IMC、單核與 DCLS 選項。先讓整合者能按記憶體區域選擇單筆取指或快取回填，再決定 IBUF 容量。現階段僅評估，沒有核定新的預設組態。保留 M0 的 module 名稱、位址表與 FuseSoC 識別碼以便重現基準。兩個專案暫時分開載入，避免同名 core 衝突。
 
-- `main` 以 M0 `18547b0` 為起點，保留原版硬體與驗證流程。以下以 [M0 效能與 DC 報告](../m0_performance.md) 作為歷史參考。
+- 原始硬體與驗證流程保留在 `m0-18547b0`。以下以 [M0 效能與 DC 報告](../m0_performance.md) 作為歷史參考。
 - `experiment/axi` 保存獨立實驗，含單筆與 Burst 延遲模型、取指橋、記憶體和測試。尚未導入逐區旁路、WRAP 或多筆 outstanding。
 - [單筆基準 24 組](axi_latency.csv)、[既有 Burst 24 組](axi_burst.csv)、[新增方案 54 組](m0a.csv) 共 102 個不同測點。前兩份來自原工作區的同版實驗，新增 54 組在實驗環境驗證。每列是一次單核模擬。
 
@@ -62,7 +64,7 @@ DC 僅做到合成。LVT 用同 PVT、I/O 約束和負載比較 Fmax，SVT 固�
 
 ### 實驗重現
 
-在 M0A 專案根目錄執行。使用另一個 worktree 保持 main 的 RTL 不變。
+在 M0A 專案根目錄執行。使用另一個 worktree 重現當時的實驗版本。
 
 ```sh
 make perf-coremark PROFILE=performance
@@ -77,4 +79,4 @@ cmp build/perf/burst/sweep.csv docs/m0a/axi_burst.csv
 cmp build/perf/m0a/sweep.csv docs/m0a/m0a.csv
 ```
 
-數字是架構評估用 RTL 模擬，未滿官方 10 秒 CoreMark 要求。首拍延遲模型未涵蓋實際 Flash、DDR、DMA 競爭或記憶體控制器。尚未對 M0A 合成或進行硬體驗證。
+數字是架構評估用 RTL 模擬，未滿官方 10 秒 CoreMark 要求。首拍延遲模型未涵蓋實際 Flash、DDR、DMA 競爭或記憶體控制器。這批資料只含 RTL 模擬。後續 P1 的 DC 合成另見本頁上方連結。

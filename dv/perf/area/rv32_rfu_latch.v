@@ -4,7 +4,7 @@
 // （ibex_register_file_latch：寫入資料先打一拍、每個字一個 clock gate、latch 不 reset）。
 // 介面與 rtl/rv32_rfu.v 相同；dv/perf/run_area.py --rf latch 以它取代正反器版。
 // 不在 RTL 檔案清單內，不用於模擬、FPGA 或 DCLS（無 reset 會讓 main/shadow 初值不同）。
-module rv32_rfu (
+module rv32_rfu #(parameter integer RF_LATCH = 0) (
   input wire clk, input wire rst_n, input wire rf_we,
   input wire [4:0] rf_waddr, input wire [31:0] rf_wdata,
   input wire [4:0] rs1, input wire [4:0] rs2, input wire [4:0] dbg_addr,

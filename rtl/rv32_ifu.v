@@ -2,7 +2,7 @@
 // Copyright (c) 2026 WiSilicon. All rights reserved.
 module rv32_ifu #(parameter integer C_EXT = 0, parameter integer FETCH_EARLY = 0,
                   parameter integer ROM_FAST = 0, parameter integer IBUF = 0,
-                  parameter integer IBUF_ENTRIES = 8) (
+                  parameter integer IBUF_ENTRIES = 8, parameter integer IBUF_LATCH = 0) (
   input wire clk,
   input wire rst_n,
   input wire [2:0] state_q,
@@ -85,9 +85,30 @@ module rv32_ifu #(parameter integer C_EXT = 0, parameter integer FETCH_EARLY = 0
         else if (fill)
           valid[pc_q[IW:1]] <= 1'b1;
       end
-      // Unreset storage permits distributed RAM inference. Only valid lines hit.
-      always @(posedge clk) begin
-        if (fill) begin
+      // Valid is reset independently. Lookup uses the pre-edge row when
+      // lookup and fill address the same index (including a tag conflict).
+      if (IBUF_LATCH != 0) begin : g_latch
+        reg [15:IW+1] write_tag_q;
+        reg [48:0] write_data_q;
+        always @(posedge clk) if (fill) begin
+          write_tag_q <= pc_q[15:IW+1];
+          write_data_q <= {ir_c_q, ir_raw16_q, ir_q};
+        end
+        genvar row;
+        for (row=0; row<IBUF_ENTRIES; row=row+1) begin : g_row
+          reg enable_l;
+          /* verilator lint_off LATCH */
+          always @* if (!clk) enable_l = fill && pc_q[IW:1] == row[IW-1:0];
+          wire row_clk = clk && enable_l;
+          always @(row_clk or write_tag_q or write_data_q) if (row_clk) begin
+            tag[row] <= write_tag_q;
+            data[row] <= write_data_q;
+          end
+          /* verilator lint_on LATCH */
+        end
+      end else begin : g_ff
+        // Unreset data and tags permit FPGA distributed RAM inference.
+        always @(posedge clk) if (fill) begin
           tag[pc_q[IW:1]] <= pc_q[15:IW+1];
           data[pc_q[IW:1]] <= {ir_c_q, ir_raw16_q, ir_q};
         end

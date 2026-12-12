@@ -180,3 +180,21 @@ burst-test: burst-soc-test
 .PHONY: perf-m0a-sweep
 perf-m0a-sweep:
 	@$(call run_dv,$(PY) dv/perf/run_axi_sweep.py --m0a --jobs $(or $(JOBS),6))
+
+.PHONY: p1-test p1-coremark
+p1-test: private export MAKEFLAGS += PYTHON3=$(PY)
+p1-test: burst-test cpu-opt-test
+	@$(call run_dv,iverilog -g2012 -DM0_DCLS -s tb_burst_soc -o build/cpu/burst4 -f build/cpu/burst.f dv/soc/tb_burst_soc.sv && vvp build/cpu/burst4)
+	@$(call run_dv,iverilog -g2012 -s tb_latch -o build/cpu/rf4 rtl/rv32_rfu.v dv/cpu/tb_latch.sv && vvp build/cpu/rf4)
+	@$(call run_dv,iverilog -g2012 -Irtl -s tb_ibuf -o build/cpu/ibuf4 rtl/rv32_ifu.v rtl/rv32i_cdec.v dv/cpu/tb_ibuf.sv && vvp build/cpu/ibuf4)
+	@$(call run_dv,verilator --binary --timing --assert -j 4 --top-module tb_p1_bypass --Mdir build/cpu/p1 soc/rtl/m0_axi_ifetch.v dv/soc/tb_p1_bypass.sv && build/cpu/p1/Vtb_p1_bypass)
+
+p1-coremark:
+	@set -e; for profile in p1small p1balanced p1128 p1256 p1ff128 p1ff256 p1mixed p1remote; do \
+	  ( $(call run_dv,$(PY) dv/perf/run_coremark.py --profile $$profile) ); \
+	done
+	@$(call run_dv,$(PY) dv/perf/check_p1.py)
+
+.PHONY: perf-p1-sweep
+perf-p1-sweep:
+	@$(call run_dv,$(PY) dv/perf/run_axi_sweep.py --p1 --jobs $(or $(JOBS),6))

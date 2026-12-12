@@ -11,7 +11,8 @@ from run_coremark import ROOT, KNOWN_CRC, build_firmware, fetch, sh
 PROFILES = ('small', 'balanced', 'performance', 'uncached')
 BURST = ('small16', 'line16', 'line32', 'cache512')
 M0A = ('cache128', 'cache128x16', 'cache64x16', 'cache128x8', 'cache128x16lines', 'cache256x16', 'cache256x32', 'cache128x32l8', 'single256')
-BURST_PROFILES = BURST + M0A[:-1]
+P1 = ('p1256', 'p1mixed', 'p1remote')
+BURST_PROFILES = BURST + M0A[:-1] + P1
 LATENCIES = (1, 2, 4, 8, 16, 32)
 OUT = ROOT / 'build/perf/axi'
 DV = ROOT / 'dv/perf'
@@ -84,6 +85,12 @@ def read_run(profile, latency):
         counts.update({k: int(v) for k, v in (item.split('=') for item in stats[0].split())})
         if counts['cache_hits'] + counts['reads'] != counts['requests']:
             raise ValueError(log)
+    if profile in P1:
+        counts['local_reads'], = map(int, re.findall(r'^P1 local_reads=(\d+)$', text, re.M))
+        local = counts['local_reads']
+        if not {'p1256': local == counts['reads'], 'p1mixed': 0 < local < counts['reads'],
+                'p1remote': local == 0}[profile]:
+            raise ValueError(f'Unexpected local read count: {log}')
     if counts.pop('ticks') != cycles or (not burst and counts['wait_r'] != counts['reads'] * (latency - 1)):
         raise ValueError(f'Latency or measurement window mismatch: {log}')
     return dict(profile=profile, latency=latency, cycles=cycles, instret=instret,
@@ -124,6 +131,11 @@ def summarize(profiles):
                 any(r[k] != first[k] for k in ('instret', 'reads', 'eligible', 'hits',
                                               'overlap', 'branches', 'taken', 'branch_hits', 'taken_hits'))):
                 raise ValueError(f'Unexpected fetch behavior: {r}')
+        if profile in P1:
+            for row in group:
+                slow = first['reads'] - first['local_reads']
+                if row['cycles'] != first['cycles'] + slow*(row['latency']-1):
+                    raise ValueError(f'Incorrect fast path timing: {row}')
         if profile not in BURST_PROFILES:
             traces.append(locality(profile, first['reads']))
         rows.extend(group)
@@ -146,6 +158,7 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--burst', action='store_true')
     mode.add_argument('--m0a', action='store_true')
+    mode.add_argument('--p1', action='store_true')
     parser.add_argument('--summarize-only', action='store_true')
     args = parser.parse_args()
     profiles = BURST if args.burst else PROFILES
@@ -154,6 +167,9 @@ if __name__ == '__main__':
     if args.m0a:
         profiles = M0A
         OUT = OUT.parent / 'm0a'
+    if args.p1:
+        profiles = P1
+        OUT = OUT.parent / 'p1'
     if not args.summarize_only:
         prepare()
         with ThreadPoolExecutor(max_workers=args.jobs) as pool:

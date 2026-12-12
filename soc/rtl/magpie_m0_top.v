@@ -20,7 +20,12 @@ module magpie_m0_top #(
   parameter integer I_LINE_BYTES = (M0_CONFIG == 1) ? 16 : 32,
   parameter integer I_LINES = (M0_CONFIG == 3) ? 16 : 1,
   parameter integer I_EARLY_RESTART = (M0_CONFIG == 1) ? 0 : 1,
-  parameter integer I_CACHE_SRAM = 0
+  parameter integer I_CACHE_SRAM = 0,
+  // M0A ASIC profiles. Keep the original default and FPGA presets on FFs.
+  parameter integer P1 = (M0_CONFIG != 0 && FPGA_TIMING == 0) ? 1 : 0,
+  parameter integer RF_LATCH = P1,
+  parameter integer IBUF_LATCH = P1,
+  parameter integer I_LOCAL_ROM_KB = (P1 != 0) ? 64 : 0
 ) (
   input  wire        clk, reset_n,
   input  wire        uart_rx_i,
@@ -67,6 +72,7 @@ module magpie_m0_top #(
   wire rst_n = sys_sync[1];
   // master：0 = CPU I、1 = CPU D、2 = DM system bus access（SBA）
   localparam integer IBUF_DEPTH = (IBUF_ENTRIES != 0) ? IBUF_ENTRIES :
+      (P1 != 0 && M0_CONFIG == 3) ? 256 :
       (M0_CONFIG == 3 && I_BURST == 0) ? 128 : (M0_CONFIG >= 2) ? 64 : 8;
   localparam NM=3, NS=5, IDW=1, AW=32, DW=32, MIW=2, SIDW=3, SBW=4;
   localparam AXCK=8, SXCK=8, WCK=5, BCK=2, SBCK=2, RCK=6, SRCK=6;
@@ -198,7 +204,8 @@ rv32i_dcls #(.RESET_PC(32'h0), .ZICSR(1), .M_EXT(1), .C_EXT(1), .DELAY(2),
              .MISALIGN(1), .FAST_IRQ(1), .RNMI(1), .RNMI_VEC(RNMI_VEC), .RNMI_EXC_VEC(RNMI_EXC_VEC),
              .DEBUG_STD(1), .FETCH_EARLY(FETCH_EARLY),
         .LSU_EARLY(LSU_EARLY), .MUL_CYCLES(MUL_CYCLES), .DIV_EARLY(DIV_EARLY), .ROM_FAST(ROM_FAST), .IBUF(IBUF),
-            .IBUF_ENTRIES(IBUF_DEPTH), .ZIFENCEI(I_BURST)) cpu (
+            .IBUF_ENTRIES(IBUF_DEPTH), .ZIFENCEI((I_BURST != 0 || P1 != 0) ? 1 : 0),
+            .RF_LATCH(RF_LATCH), .IBUF_LATCH(IBUF_LATCH)) cpu (
 .dcls_err_o(dcls_err_o),
 .dcls_st_ok_o(dcls_st_ok_o),
 .dcls_selftest_i(dcls_selftest_i),
@@ -211,7 +218,8 @@ rv32i #(.RESET_PC(32'h0), .ZICSR(1), .M_EXT(1), .C_EXT(1),
         .MISALIGN(1), .FAST_IRQ(1), .RNMI(1), .RNMI_VEC(RNMI_VEC), .RNMI_EXC_VEC(RNMI_EXC_VEC),
         .DEBUG_STD(1), .FETCH_EARLY(FETCH_EARLY),
         .LSU_EARLY(LSU_EARLY), .MUL_CYCLES(MUL_CYCLES), .DIV_EARLY(DIV_EARLY), .ROM_FAST(ROM_FAST), .IBUF(IBUF),
-            .IBUF_ENTRIES(IBUF_DEPTH), .ZIFENCEI(I_BURST)) cpu (
+            .IBUF_ENTRIES(IBUF_DEPTH), .ZIFENCEI((I_BURST != 0 || P1 != 0) ? 1 : 0),
+            .RF_LATCH(RF_LATCH), .IBUF_LATCH(IBUF_LATCH)) cpu (
 `endif
 .clk(clk),
 .rst_n(rst_n),
@@ -299,7 +307,8 @@ assign s_axi_arprot[2:0] = c_i_arprot;
 // Conservative invalidation for optional SRAM caching, including SBA writes.
 wire i_flush = fence_i || cpu_debug || ((I_CACHE_SRAM != 0) && m_axi_bvalid[0]);
 m0_axi_ifetch #(.ENABLE(I_BURST), .LINE_BYTES(I_LINE_BYTES), .LINES(I_LINES),
-    .EARLY_RESTART(I_EARLY_RESTART), .CACHE_REGION2(I_CACHE_SRAM)) adapter_i (
+    .EARLY_RESTART(I_EARLY_RESTART), .CACHE_REGION2(I_CACHE_SRAM),
+    .LOCAL_ROM_KB(I_LOCAL_ROM_KB)) adapter_i (
     .clk(clk), .rst_n(rst_n), .flush_i(i_flush),
     .i_araddr(c_i_araddr), .i_arvalid(c_i_arvalid), .i_arready(c_i_arready),
     .i_rdata(c_i_rdata), .i_rresp(c_i_rresp), .i_rvalid(c_i_rvalid), .i_rready(c_i_rready),
@@ -625,7 +634,7 @@ generate
   end
 endgenerate
 m0_axi_mem #(.IDW(SIDW)) sram (.clk(clk),.rst_n(rst_n),.awid(m_axi_awid[0 +: SIDW]),.awaddr(m_axi_awaddr[0 +: 32]),.awvalid(m_axi_awvalid[0 +: 1]),.awready(m_axi_awready[0 +: 1]),.wdata(m_axi_wdata[0 +: 32]),.wstrb(m_axi_wstrb[0 +: 4]),.wlast(m_axi_wlast[0 +: 1]),.wvalid(m_axi_wvalid[0 +: 1]),.wready(m_axi_wready[0 +: 1]),.bid(m_axi_bid[0 +: SIDW]),.bresp(m_axi_bresp[0 +: 2]),.bvalid(m_axi_bvalid[0 +: 1]),.bready(m_axi_bready[0 +: 1]),.arid(m_axi_arid[0 +: SIDW]),.araddr(m_axi_araddr[0 +: 32]),.arlen((I_BURST != 0 && I_CACHE_SRAM != 0) ? m_axi_arlen[0 +: 8] : 8'd0),.arvalid(m_axi_arvalid[0 +: 1]),.arready(m_axi_arready[0 +: 1]),.rid(m_axi_rid[0 +: SIDW]),.rdata(m_axi_rdata[0 +: 32]),.rresp(m_axi_rresp[0 +: 2]),.rlast(m_axi_rlast[0 +: 1]),.rvalid(m_axi_rvalid[0 +: 1]),.rready(m_axi_rready[0 +: 1]));
-m0_axi_mem #(.READ_ONLY(1), .IDW(SIDW)) bootrom (.clk(clk),.rst_n(rst_n),.awid(m_axi_awid[6 +: SIDW]),.awaddr(m_axi_awaddr[64 +: 32]),.awvalid(m_axi_awvalid[2 +: 1]),.awready(m_axi_awready[2 +: 1]),.wdata(m_axi_wdata[64 +: 32]),.wstrb(m_axi_wstrb[8 +: 4]),.wlast(m_axi_wlast[2 +: 1]),.wvalid(m_axi_wvalid[2 +: 1]),.wready(m_axi_wready[2 +: 1]),.bid(m_axi_bid[6 +: SIDW]),.bresp(m_axi_bresp[4 +: 2]),.bvalid(m_axi_bvalid[2 +: 1]),.bready(m_axi_bready[2 +: 1]),.arid(m_axi_arid[6 +: SIDW]),.araddr(m_axi_araddr[64 +: 32]),.arlen((I_BURST != 0) ? m_axi_arlen[16 +: 8] : 8'd0),.arvalid(m_axi_arvalid[2 +: 1]),.arready(m_axi_arready[2 +: 1]),.rid(m_axi_rid[6 +: SIDW]),.rdata(m_axi_rdata[64 +: 32]),.rresp(m_axi_rresp[4 +: 2]),.rlast(m_axi_rlast[2 +: 1]),.rvalid(m_axi_rvalid[2 +: 1]),.rready(m_axi_rready[2 +: 1]));
+m0_axi_mem #(.READ_ONLY(1), .IDW(SIDW)) bootrom (.clk(clk),.rst_n(rst_n),.awid(m_axi_awid[6 +: SIDW]),.awaddr(m_axi_awaddr[64 +: 32]),.awvalid(m_axi_awvalid[2 +: 1]),.awready(m_axi_awready[2 +: 1]),.wdata(m_axi_wdata[64 +: 32]),.wstrb(m_axi_wstrb[8 +: 4]),.wlast(m_axi_wlast[2 +: 1]),.wvalid(m_axi_wvalid[2 +: 1]),.wready(m_axi_wready[2 +: 1]),.bid(m_axi_bid[6 +: SIDW]),.bresp(m_axi_bresp[4 +: 2]),.bvalid(m_axi_bvalid[2 +: 1]),.bready(m_axi_bready[2 +: 1]),.arid(m_axi_arid[6 +: SIDW]),.araddr(m_axi_araddr[64 +: 32]),.arlen((I_BURST != 0 && I_LOCAL_ROM_KB < 64) ? m_axi_arlen[16 +: 8] : 8'd0),.arvalid(m_axi_arvalid[2 +: 1]),.arready(m_axi_arready[2 +: 1]),.rid(m_axi_rid[6 +: SIDW]),.rdata(m_axi_rdata[64 +: 32]),.rresp(m_axi_rresp[4 +: 2]),.rlast(m_axi_rlast[2 +: 1]),.rvalid(m_axi_rvalid[2 +: 1]),.rready(m_axi_rready[2 +: 1]));
 wire clint_en;
 wire [31:0] clint_addr, clint_wdata, clint_rdata;
 wire [3:0] clint_wstrb;

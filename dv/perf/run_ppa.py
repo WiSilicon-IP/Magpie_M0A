@@ -10,6 +10,8 @@ from pathlib import Path
 from run_area import ROOT, CPU_FILES, TOPS, tech_tcl
 
 DEPTH = {'small': 0, 'balanced': 64, 'performance': 128}
+P1_DEPTH = {'p1small': 0, 'p1balanced': 64, 'p1128': 128, 'p1256': 256,
+            'p1ff128': 128, 'p1ff256': 256}
 CORNERS = {
     'lvt': ('ss125', 1.5),
     'lvt-tight': ('ss125', 1.0),
@@ -41,9 +43,12 @@ def activity(src, cycles, out):
 
 
 def run(profile):
-    depth = DEPTH[profile]
+    depth = (P1_DEPTH if args.p1 else DEPTH)[profile]
     params = dict(TOPS['rv32i'], FETCH_EARLY=2 if depth else 1, LSU_EARLY=int(bool(depth)),
                   DIV_EARLY=0, IBUF=int(bool(depth)), IBUF_ENTRIES=depth or 8)
+    if args.p1:
+        latch = int(not profile.startswith('p1ff'))
+        params.update(RF_LATCH=latch, IBUF_LATCH=latch, ZIFENCEI=1)
     out = ROOT / 'build/ppa' / args.vt / profile
     out.mkdir(parents=True, exist_ok=True)
     corner, period = CORNERS[args.vt]
@@ -84,11 +89,15 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('vt', choices=CORNERS)
     parser.add_argument('--m1a', type=Path, default=ROOT.parent / 'Magpie_M1A')
-    parser.add_argument('--profile', choices=DEPTH)
+    parser.add_argument('--p1', action='store_true', help='M0A latch and FF control runs')
+    parser.add_argument('--profile', choices={**DEPTH, **P1_DEPTH})
     parser.add_argument('--saif', action='store_true', help='recalculate SVT power from mapped.ddc and RTL SAIF')
     args = parser.parse_args()
+    profiles = P1_DEPTH if args.p1 else DEPTH
+    if args.profile and args.profile not in profiles:
+        parser.error('Use --p1 for M0A profiles only')
     if args.saif and not args.vt.startswith('svt'):
         parser.error('--saif requires SVT')
     args.m1a = args.m1a.resolve()
     with ThreadPoolExecutor(max_workers=3) as pool:
-        list(pool.map(run, [args.profile] if args.profile else DEPTH))
+        list(pool.map(run, [args.profile] if args.profile else profiles))

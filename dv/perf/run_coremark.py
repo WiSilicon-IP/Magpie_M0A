@@ -93,7 +93,7 @@ def main():
     ap.add_argument('--iterations', type=int, default=10)
     ap.add_argument('--config', choices=['single', 'dcls', 'both'], default='both')
     ap.add_argument('--out')
-    ap.add_argument('--profile', choices=['soc', 'baseline', 'no-ibuf', 'mul1', 'board', 'small', 'balanced', 'performance', 'small16', 'line16', 'line32', 'cache512'], default='soc')
+    ap.add_argument('--profile', choices=['p1small', 'p1balanced', 'p1128', 'p1256', 'p1ff128', 'p1ff256', 'p1mixed', 'p1remote', 'soc', 'baseline', 'no-ibuf', 'mul1', 'board', 'small', 'balanced', 'performance', 'small16', 'line16', 'line32', 'cache512'], default='soc')
     a = ap.parse_args()
     overrides = [] if a.profile == 'soc' else ['+define+PERF_' + a.profile.upper().replace('-', '_')]
     default_out = ROOT / 'build/perf'
@@ -114,7 +114,7 @@ def main():
         fl = d / 'files.f'
         fl.write_text('\n'.join(files + [str(gen / 'm0_boot_image.v')]) + '\n')
         defs = ['+define+M0_DCLS'] if cfg == 'dcls' else []
-        if cfg == 'single' and a.profile in ('small', 'balanced', 'performance'):
+        if cfg == 'single' and (a.profile.startswith('p1') or a.profile in ('small', 'balanced', 'performance')):
             defs.append('+define+PERF_ACTIVITY')
         sh(['verilator', '--binary', '--timing', '-O3', '-Wno-fatal', '-Wno-lint', '-Wno-style',
             '--top-module', 'tb_perf', '--Mdir', d / 'obj', '-j', '4', '-Idv/soc', '-Irtl', *defs, *overrides,

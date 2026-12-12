@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Probe every halfword index, then replace a line with the same index.
-module ibuf_check #(parameter integer N = 64) (input bit clk, output bit done);
+module ibuf_check #(parameter integer N = 64, parameter integer LATCH = 0) (input bit clk, output bit done);
   `include "rv32_defs.vh"
   bit rst_n, flush, debug, trap, hit;
   bit [2:0] state;
   bit [31:0] pc, insn, lookup;
   wire [31:0] result;
-  rv32_ifu #(.C_EXT(1), .FETCH_EARLY(2), .ROM_FAST(1), .IBUF(1), .IBUF_ENTRIES(N))
+  rv32_ifu #(.C_EXT(1), .FETCH_EARLY(2), .ROM_FAST(1), .IBUF(1), .IBUF_ENTRIES(N), .IBUF_LATCH(LATCH))
     dut (.clk, .rst_n, .state_q(state), .pc_q(pc), .ir_q(insn), .zc_flush(flush),
          .in_debug(debug), .ex_trap(trap), .early_seq(1'b1), .early_tgt(1'b0),
          .tgt_sel(1'b0), .pc_plus4(lookup), .ibuf_hit(hit), .ibuf_ir(result));
@@ -63,14 +63,16 @@ endmodule
 
 module tb_ibuf;
   bit clk;
-  wire a, b, c;
+  wire a, b, c, d, e;
   always #5 clk = !clk;
   ibuf_check #(8) legacy(clk, a);
   ibuf_check #(64) balanced(clk, b);
   ibuf_check #(128) performance(clk, c);
+  ibuf_check #(64,1) lat64(clk, d);
+  ibuf_check #(256,1) lat256(clk, e);
   initial begin
-    wait(a && b && c);
-    $display("PASS IBUF 8/64/128 indices, conflicts, ROM boundary and invalidation");
+    wait(a && b && c && d && e);
+    $display("PASS IBUF FF 8/64/128 and latch 64/256 indices, conflicts, ROM boundary and invalidation");
     $finish;
   end
   initial #5000 $fatal(1, "IBUF timeout");

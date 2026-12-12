@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Single-word instruction requests to a 32-bit, single-ID AXI4 read master.
-// One outstanding bus transaction. Only complete, side-effect-free 64 KiB
+// One outstanding bus transaction. Only complete, side-effect-free cache line
 // regions may be enabled. Other addresses always use a single transfer.
 module m0_axi_ifetch #(
   parameter integer ENABLE = 0,
@@ -9,7 +9,9 @@ module m0_axi_ifetch #(
   parameter integer EARLY_RESTART = 1,
   parameter [15:0] REGION = 16'h0000,
   parameter integer CACHE_REGION2 = 0,
-  parameter [15:0] REGION2 = 16'h8000
+  parameter [15:0] REGION2 = 16'h8000,
+  // Low KiB of REGION use single-word reads even when refill is enabled.
+  parameter integer LOCAL_ROM_KB = 0
 ) (
   input wire clk, rst_n, flush_i,
   input wire [31:0] i_araddr,
@@ -21,7 +23,11 @@ module m0_axi_ifetch #(
   input wire [31:0] rdata, input wire [1:0] rresp,
   input wire rvalid, rlast, output wire rready
 );
-  generate if (ENABLE == 0) begin : g_bypass
+  generate
+  if (LOCAL_ROM_KB < 0 || LOCAL_ROM_KB > 64) begin : g_bad_prefix
+    invalid_local_rom_size invalid ();
+  end
+  if (ENABLE == 0 || (LOCAL_ROM_KB == 64 && CACHE_REGION2 == 0)) begin : g_bypass
     assign araddr = i_araddr;
     assign arlen = 0;
     assign arvalid = i_arvalid;
@@ -44,7 +50,13 @@ module m0_axi_ifetch #(
     // Index uses the aligned line number. A single line has no index bits.
     wire [IX-1:0] idx = (LINES == 1) ? 0 : i_araddr[W+2 +: IX];
     wire [W-1:0] word_sel = i_araddr[W+1:2];
-    wire cacheable = i_araddr[31:16] == REGION ||
+    // KiB boundaries align to both supported line sizes. No refill
+    // may straddle the local / slow boundary.
+    wire local_word;
+    if (LOCAL_ROM_KB == 0) assign local_word = 1'b0;
+    else assign local_word = {1'b0,i_araddr[15:10]} < LOCAL_ROM_KB[6:0];
+    wire rom_refill = i_araddr[31:16] == REGION && !local_word;
+    wire cacheable = rom_refill ||
                      (CACHE_REGION2 != 0 && i_araddr[31:16] == REGION2);
     reg [31:T] tags [0:LINES-1];
     reg [31:0] data [0:LINES*WORDS-1];
@@ -52,14 +64,16 @@ module m0_axi_ifetch #(
     wire [I+W-1:0] rd = i_araddr[T-1:2];
     wire hit = cacheable && valid[rd] && tags[idx] == i_araddr[31:T] && !flush_i;
 
-    reg busy, burst, killed, demand;
+    // Single ID: a local request waits for any previous burst tail.
+    // Once accepted, use the saved route even if the next PC changes.
+    reg busy, local_pending, killed, demand;
     reg [I+W-1:0] base;
     reg [W-1:0] beat, wanted;
     reg held;
     reg [31:0] saved_data;
     reg [1:0] saved_resp;
     wire [I+W-1:0] wr = base | {{I{1'b0}},beat};
-    wire last_expected = !burst || (&beat);
+    wire last_expected = &beat;
     wire selected = demand && beat == wanted;
     // An accepted miss always drains to RLAST. Deliver only the requested
     // word's RRESP. A bad speculative word is never installed.
@@ -68,29 +82,30 @@ module m0_axi_ifetch #(
     wire use_bus = selected;
     wire [1:0] resp = (rlast != last_expected) ? 2'b10 :
                       (use_bus ? rresp : saved_resp);
-    assign i_rdata = held || !use_bus ? saved_data : rdata;
-    assign i_rresp = held ? saved_resp : resp;
-    assign i_rvalid = held || deliver;
-    assign rready = busy;
+    assign i_rdata = local_pending ? rdata : ((held || !use_bus) ? saved_data : rdata);
+    assign i_rresp = local_pending ? rresp : (held ? saved_resp : resp);
+    assign i_rvalid = local_pending ? rvalid : (held || deliver);
+    assign rready = local_pending ? i_rready : busy;
     // No speculative address acceptance. During a refill, either service
     // a valid word or stall until the word arrives / the AXI slot is free.
-    wire available = !held && !demand;
+    wire available = !held && !demand && !local_pending;
     assign i_arready = available && (hit || (!busy && arready));
     assign arvalid = available && i_arvalid && !hit && !busy;
     assign araddr = cacheable ? {i_araddr[31:W+2],{(W+2){1'b0}}} : i_araddr;
     assign arlen = cacheable ? LEN : 8'd0;
-    wire launch = arvalid && arready;
-    wire store = busy && rvalid && burst && !killed && !flush_i &&
+    wire addr_fire = arvalid && arready;
+    wire launch = addr_fire && cacheable;
+    wire store = busy && rvalid && !killed && !flush_i &&
                  rresp == 0 && (rlast == last_expected);
 
     always @(posedge clk) begin
-      if (launch && cacheable) tags[idx] <= i_araddr[31:T];
+      if (launch) tags[idx] <= i_araddr[31:T];
       if (store) data[wr] <= rdata;
     end
     always @(posedge clk or negedge rst_n) begin
       if (!rst_n) begin
         busy <= 0;
-        burst <= 0;
+        local_pending <= 0;
         demand <= 0;
         killed <= 0;
         held <= 0;
@@ -101,6 +116,8 @@ module m0_axi_ifetch #(
         saved_resp <= 0;
         saved_data <= 0;
       end else begin
+        if (addr_fire && !cacheable) local_pending <= 1;
+        if (local_pending && rvalid && i_rready) local_pending <= 0;
         if (held && i_rready) held <= 0;
         if (i_arvalid && i_arready && hit) begin
           held <= 1;
@@ -110,12 +127,11 @@ module m0_axi_ifetch #(
         if (launch) begin
           busy <= 1;
           demand <= 1;
-          burst <= cacheable;
           killed <= 0;
           beat <= 0;
-          wanted <= cacheable ? word_sel : 0;
+          wanted <= word_sel;
           base <= (rd >> W) << W;
-          if (cacheable) valid[idx*WORDS +: WORDS] <= 0;
+          valid[idx*WORDS +: WORDS] <= 0;
         end
         if (busy && rvalid) begin
           if (selected) begin

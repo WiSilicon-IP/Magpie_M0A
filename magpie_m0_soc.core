@@ -37,6 +37,10 @@ parameters:
   MUL_CYCLES: {datatype: int, paramtype: vlogparam}
   DIV_EARLY: {datatype: int, paramtype: vlogparam}
   ROM_FAST: {datatype: int, paramtype: vlogparam}
+  RF_LATCH: {datatype: int, paramtype: vlogparam}
+  IBUF_LATCH: {datatype: int, paramtype: vlogparam}
+  P1: {datatype: int, paramtype: vlogparam}
+  I_LOCAL_ROM_KB: {datatype: int, paramtype: vlogparam}
   IBUF_ENTRIES: {datatype: int, paramtype: vlogparam}
   IBUF: {datatype: int, paramtype: vlogparam}
   M0_DCLS: {datatype: bool, paramtype: vlogdefine}
@@ -45,11 +49,11 @@ targets:
   default:
     filesets: [rtl, rom]
     toplevel: magpie_m0_top
-    parameters: [FPGA_I2C, FPGA_TIMING, M0_CONFIG, FETCH_EARLY, LSU_EARLY, MUL_CYCLES, DIV_EARLY, ROM_FAST, IBUF_ENTRIES, IBUF, I_BURST, I_LINE_BYTES, I_LINES, I_EARLY_RESTART, I_CACHE_SRAM, M0_DCLS]
+    parameters: [FPGA_I2C, FPGA_TIMING, M0_CONFIG, FETCH_EARLY, LSU_EARLY, MUL_CYCLES, DIV_EARLY, ROM_FAST, RF_LATCH, IBUF_LATCH, P1, I_LOCAL_ROM_KB, IBUF_ENTRIES, IBUF, I_BURST, I_LINE_BYTES, I_LINES, I_EARLY_RESTART, I_CACHE_SRAM, M0_DCLS]
   lint:
     filesets: [rtl, rom]
     toplevel: magpie_m0_top
-    parameters: [FPGA_I2C, FPGA_TIMING, M0_CONFIG, FETCH_EARLY, LSU_EARLY, MUL_CYCLES, DIV_EARLY, ROM_FAST, IBUF_ENTRIES, IBUF, I_BURST, I_LINE_BYTES, I_LINES, I_EARLY_RESTART, I_CACHE_SRAM, M0_DCLS]
+    parameters: [FPGA_I2C, FPGA_TIMING, M0_CONFIG, FETCH_EARLY, LSU_EARLY, MUL_CYCLES, DIV_EARLY, ROM_FAST, RF_LATCH, IBUF_LATCH, P1, I_LOCAL_ROM_KB, IBUF_ENTRIES, IBUF, I_BURST, I_LINE_BYTES, I_LINES, I_EARLY_RESTART, I_CACHE_SRAM, M0_DCLS]
     flow: lint
     flow_options:
       tool: verilator
@@ -57,7 +61,7 @@ targets:
   lint_dcls:
     filesets: [rtl, rom]
     toplevel: magpie_m0_top
-    parameters: [FPGA_I2C, FPGA_TIMING, M0_CONFIG, FETCH_EARLY, LSU_EARLY, MUL_CYCLES, DIV_EARLY, ROM_FAST, IBUF_ENTRIES, IBUF, I_BURST, I_LINE_BYTES, I_LINES, I_EARLY_RESTART, I_CACHE_SRAM, M0_DCLS=true]
+    parameters: [FPGA_I2C, FPGA_TIMING, M0_CONFIG, FETCH_EARLY, LSU_EARLY, MUL_CYCLES, DIV_EARLY, ROM_FAST, RF_LATCH, IBUF_LATCH, P1, I_LOCAL_ROM_KB, IBUF_ENTRIES, IBUF, I_BURST, I_LINE_BYTES, I_LINES, I_EARLY_RESTART, I_CACHE_SRAM, M0_DCLS=true]
     flow: lint
     flow_options:
       tool: verilator

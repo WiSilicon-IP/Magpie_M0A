@@ -2,7 +2,13 @@
 // Test-only I-port shim. The ROM holds its response until the programmed
 // AR-to-R interval has elapsed. Keep AR, RDATA, RRESP and the D port intact.
 wire upstream_rvalid, upstream_rready;
-int unsigned latency, remaining;
+int unsigned latency, remaining, expected_latency;
+// For P1 only, the low ROM prefix responds in one clock regardless of
+// the modeled latency of the high ROM window. Check routing independently.
+wire local_rom = s_axi_araddr[31:16] == 0 &&
+                 int'(s_axi_araddr[15:0]) < I_LOCAL_ROM_KB * 1024;
+wire [31:0] requested_latency = P1 != 0 && local_rom ? 32'd1 : latency;
+int unsigned local_reads;
 initial begin
   if (!$value$plusargs("latency=%d", latency) || latency < 1 || latency > 32)
     $fatal(1, "expected +latency=1..32");
@@ -26,7 +32,10 @@ always @(posedge clk) begin
         s_axi_araddr[11:0] + 4*(1 + int'(s_axi_arlen[7:0])) > 4096)
       $fatal(1, "invalid instruction burst");
     pending <= 1;
-    remaining <= latency - 1;
+    if (P1 != 0 && (s_axi_arlen[7:0] != (local_rom ? 0 : I_LINE_BYTES/4-1)))
+      $fatal(1, "P1 routing error at %h", s_axi_araddr[31:0]);
+    expected_latency <= requested_latency;
+    remaining <= requested_latency - 1;
     age <= 1;
     beat <= 0;
     len <= s_axi_arlen[7:0];
@@ -38,9 +47,9 @@ always @(posedge clk) begin
       if (s_axi_rlast[0]) pending <= 0;
     end
   end
-  if (r_fire && (!pending || age != latency + beat || s_axi_rresp[1:0] != 0 ||
+  if (r_fire && (!pending || age != expected_latency + beat || s_axi_rresp[1:0] != 0 ||
                  s_axi_rlast[0] != (beat == len)))
-    $fatal(1, "bad I response age=%0d latency=%0d beat=%0d", age, latency, beat);
+    $fatal(1, "bad I response age=%0d latency=%0d beat=%0d", age, expected_latency, beat);
 end
 assert property (@(posedge clk) disable iff (!rst_n)
   s_axi_arvalid[0] && !s_axi_arready[0] |=>
@@ -60,6 +69,7 @@ always @(posedge clk) begin
   if (cpu.retire_ev && (cpu.ir_q & 32'hfffff07f) == 32'hb0002073) begin
     if (measure) begin
       if (I_BURST == 0 && (pending || reads != beats)) $fatal(1, "unbalanced fetch counts");
+      if (P1 != 0) $display("P1 local_reads=%0d",local_reads);
       if (I_BURST != 0)
         $display("BURST beats=%0d requests=%0d cache_hits=%0d",beats,requests,cache_hits);
       $display("SWEEP ticks=%0d reads=%0d wait_r=%0d wait_ar=%0d eligible=%0d hits=%0d overlap=%0d branches=%0d taken=%0d branch_hits=%0d taken_hits=%0d data_reads=%0d data_writes=%0d",
@@ -73,6 +83,7 @@ always @(posedge clk) begin
     ticks++;
     if (ar_fire) begin
       reads++;
+      if (local_rom) local_reads++;
       if (trace_fd) $fdisplay(trace_fd,"%08x",s_axi_araddr[31:0]);
     end
     if (r_fire) beats++;
