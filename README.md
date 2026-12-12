@@ -1,3 +1,11 @@
+# Magpie M0A
+
+**架構評估階段** · [分階段改善計畫與 102 組量測](docs/m0a/README.md)
+
+本專案從 Magpie M0 `18547b0` 建立。主分支保留 M0 的非管線化 RTL，`experiment/axi` 分支提供效能實驗。下方是原版 M0 的說明與驗證紀錄，M0A 的新組態尚未定案。
+
+---
+
 # Magpie_M0 — RISC-V SoC with Dual-Core Lockstep FuSa
 
 <p align="center">
