@@ -1,16 +1,120 @@
 # Magpie M0A
 
-**[P4–P6 · Compact IBUF、雙路 I-Cache、AXI WRAP 與資料延遲](docs/m0a/p456.md)** · 24 組單核與 DCLS、36 組取指及 16 組資料延遲測試。本地 SRAM 執行由 1.528 提升至 2.549 CoreMark/MHz。16-cycle AXI 取指最高 2.425 CoreMark/MHz。
+<p align="center"><a href="docs/img/m0a_architecture.svg"><img src="docs/img/m0a_architecture.svg" width="1060" alt="Magpie M0A RV32IMC CPU with a compact L0 IBUF, local bypass, two-way L1 I-cache, AXI4 WRAP8 refill and clock cycles"></a></p>
 
-**[P2 + P3 · IBUF 與同步 SRAM I-Cache](docs/m0a/p23.md)** · 18 組配置、108 組 AXI 延遲測試、TSMC 28 nm DC。1-cycle 本地 ROM 保留 256 筆 IBUF 旁路。16-cycle AXI 加上 1 KiB 快取後，模擬效能由 1.142 提升至 2.303 CoreMark/MHz。
+Magpie M0A 是非管線化、多週期 RV32IMC 處理器與參考 SoC，可選雙核鎖步（DCLS）。上圖以 `p5dual` 為例，標示提前取指、分支命中與執行週期。圖中的本地旁路和 SRAM 程式區可依位址範圍啟用。
 
-**P1 · Latch GPR / IBUF + Local Memory Fast Bypass** · [架構、實測與重現指令](docs/m0a/p1.md) · [前期 102 組評估](docs/m0a/README.md)
+**本地 SRAM** 使用 256 筆 Compact IBUF 配合旁路，模擬效能由 1.528 升至 **2.549 CoreMark/MHz**。**16-cycle AXI** 使用雙路 L0、雙路 L1 與 WRAP8 可達 **2.419 CoreMark/MHz**。
 
-ASIC 具名組態預設啟用 P1。Performance 採 256 筆 latch IBUF，本地 ROM 實測 2.547 CoreMark/MHz。相同 256 筆容量下，28 nm LVT 單核 DC 面積較 FF 版減少 30.1%。FPGA 與原版相容設定仍使用 FF。以下保留 Magpie M0 基準文件，舊版圖表及功能安全紀錄僅對應 M0。
+[完整測試與重現指令](docs/m0a/p456.md) · [P2/P3 快取比較](docs/m0a/p23.md) · [P1 本地旁路與 latch](docs/m0a/p1.md) · [前期評估](docs/m0a/README.md)
+
+## 建議組態
+
+| 組態 | L0 IBUF | L1 I-Cache | 適用情境 |
+|---|---|---|---|
+| Small | Compact 128 | 關閉 | 本地記憶體、面積優先 |
+| Balanced | Compact 128，雙路 | 選配 | 平衡面積與執行效率 |
+| Performance | Compact 256，雙路 | 1 KiB 雙路，WRAP8 | 高延遲 AXI |
+
+以上是選配建議。RTL 保留原有預設，ASIC 的 `M0_CONFIG=1/2/3` 分別使用關閉、64 筆、256 筆 IBUF。啟用 Compact、雙路與 WRAP 需要另設參數。下游只支援 INCR 時，請保留 `I_WRAP=0`。FPGA 預設使用 FF。
+
+## P4 · Compact IBUF 與寫入抑制
+
+各組使用 33-bit 指令資料與 latch 儲存，開啟 `IBUF_SUPPRESS`。表中 DC 邊界為單核 CPU，包含 GPR 與 L0。[完整開關對照](docs/m0a/p4_coremark.csv)
+
+| L0 架構 | CoreMark/MHz | LVT 面積 µm² | SVT 功耗 µW |
+|---|---:|---:|---:|
+| Compact 128 直接映射 | 2.335 | 21,768 | 89.54 |
+| Compact 128 雙路 | 2.418 | 22,426 | 89.19 |
+| Compact 128 + Victim 8 | 2.431 | 25,433 | 97.06 |
+| Compact 256 直接映射 | 2.547 | 34,282 | 107.10 |
+| Compact 256 雙路 | 2.578 | 36,303 | 108.08 |
+| Compact 256 + Victim 8 | 2.582 | 38,822 | 114.40 |
+
+256 筆直接映射的主陣列寫入由 2,816,105 次降至 306,932 次，減少 **89.1%**。同輪 SVT 總功耗估值由 129.37 降至 107.10 µW，減少 **17.2%**，執行週期相同。
+
+## P5 · AXI 取指與 SRAM 執行
+
+### AXI Latency Sweep
+
+各欄為 CoreMark/MHz。L 表示從 AR 握手到第一個 R beat 的時脈週期，之後每拍回傳一個 word。D-port 固定一拍。L0 皆為 256 筆，啟用 L1 的組合皆為 1 KiB。第一列採 [P2 B 的單字讀取對照](docs/m0a/p23_latency.csv)，全段 ROM 注入相同延遲。[P5 的 36 組原始結果](docs/m0a/p5_latency.csv)
+
+| L0 | L1 / AXI | L=1 | 2 | 4 | 8 | 16 | 32 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 直接映射 | 無 L1，單字讀取 | 2.5473 | 2.3542 | 2.0443 | 1.6182 | 1.1422 | 0.7191 |
+| 直接映射 | 單路 INCR | 2.5130 | 2.4978 | 2.4679 | 2.4102 | 2.3026 | 2.1138 |
+| 直接映射 | 單路 WRAP | 2.5317 | 2.5163 | 2.4859 | 2.4274 | 2.3182 | 2.1270 |
+| 直接映射 | 雙路 INCR | 2.5296 | 2.5195 | 2.4998 | 2.4611 | 2.3872 | 2.2521 |
+| 直接映射 | 雙路 WRAP | 2.5375 | 2.5274 | 2.5075 | 2.4686 | 2.3943 | 2.2583 |
+| 雙路 | 雙路 WRAP | 2.5678 | 2.5573 | 2.5366 | 2.4961 | 2.4190 | 2.2781 |
+| Victim 8 | 雙路 WRAP | 2.5716 | 2.5613 | 2.5408 | 2.5008 | 2.4245 | 2.2850 |
+
+### SRAM 執行效能
+
+同一份程式從 ROM 複製到 SRAM 後執行。前 40 KiB 為程式與唯讀資料，其餘空間供可變資料及堆疊使用。按位址失效使一般資料寫入能保留其他指令快取列。[SRAM 與 ROM 測試結果](docs/m0a/p5_coremark.csv)
+
+| SRAM 取指方式 | Cycles（10 次迭代） | CoreMark/MHz |
+|---|---:|---:|
+| 每次 SRAM 寫入回應都清空 L1 | 9,152,967 | 1.093 |
+| 本地旁路，無 SRAM L0 | 6,543,535 | 1.528 |
+| L1 按位址失效 | 6,189,418 | 1.616 |
+| SRAM L0 + 單路 L1 | 3,988,470 | 2.507 |
+| SRAM L0 + 雙路 L1 + WRAP | 3,935,343 | 2.541 |
+| SRAM L0 + 本地旁路 | 3,923,343 | 2.549 |
+
+## TSMC 28 nm · Design Compiler
+
+此表涵蓋單核 CPU、取指橋、標籤、有效位與一顆 1 KiB 雙埠 SRAM。上方 P4 表只含 CPU。兩者皆不含 DCLS shadow、互連、後端記憶體和周邊。[36 組 DC 報告](docs/m0a/p45_dc.csv)
+
+| L0 | L1 / AXI | LVT MHz | LVT 面積 µm² | SVT 功耗 µW |
+|---|---|---:|---:|---:|
+| 直接映射 | 單路 INCR | 666.67 | 47,500 | 134.57 |
+| 直接映射 | 單路 WRAP | 666.67 | 47,454 | 134.99 |
+| 直接映射 | 雙路 INCR | 666.67 | 47,896 | 132.43 |
+| 直接映射 | 雙路 WRAP | 666.67 | 47,199 | 132.36 |
+| 雙路 | 雙路 WRAP | 666.67 | 49,928 | 131.47 |
+| Victim 8 | 雙路 WRAP | 666.67 | 53,321 | 140.13 |
+
+雙路 L0 搭配雙路 L1 和 WRAP，比 Victim 8 組合少約 6.4% LVT 面積，16-cycle AXI 效能相差約 0.23%。
+
+- **LVT** 採 SS 0.81 V、125 °C。固定映射網表在 1.50 ns 通過、1.49 ns 失敗。666.67 MHz 是 DC setup 估值，未做 APR、CTS 或 hold 簽核。
+- **SVT** 採 SS 0.81 V、−40 °C、50 MHz，以 L=1 的 CoreMark RTL SAIF 回標。內部網路直接標註率為 28.76–36.54%。相同網表重跑結果一致，跨版本仍有未釐清的估值差異，請限於同輪比較。
+
+## P6 · Data Memory Latency Sweep
+
+固定 256 筆直接映射 IBUF 與一拍取指，單獨延遲 CPU 資料讀取或寫入回應。單位為 CoreMark/MHz。[16 組 D-port 測試](docs/m0a/p6_data.csv)
+
+| 延遲（cycles） | 僅 Load 延遲 | 僅 Store 延遲 | Load + Store |
+|---:|---:|---:|---:|
+| 1 | 2.547 | 2.547 | 2.547 |
+| 2 | 2.224 | 2.442 | 2.143 |
+| 4 | 1.773 | 2.257 | 1.627 |
+| 8 | 1.262 | 1.959 | 1.098 |
+| 16 | 0.800 | 1.550 | 0.666 |
+| 32 | 0.462 | 1.093 | 0.372 |
+
+讀寫同時增加相同延遲時，Load 佔額外等待的 **77.2%**。P6 目前完成延遲量測，尚未加入 DTCM、D-Cache 或 Store Buffer。
+
+## M0A 驗證結果
+
+| 項目 | 結果 |
+|---|---|
+| 24 組單核與 DCLS CoreMark | PASS，CRC 與各組 cycles 一致 |
+| 36 組 I-port 延遲掃描 | PASS |
+| 16 組 D-port 延遲掃描 | PASS |
+| 108 組 P2/P3 回歸 | PASS，與原始 CSV 完全一致 |
+| 3 種 SRAM 原廠模型 | PASS，同步讀寫、資料保持與 DCLS 程式修改 |
+| SoC、IRQ、DCLS、FuseSoC lint | PASS |
+| 36 組 DC 合成 | PASS，QoR 違規網路數皆為零 |
+
+CoreMark 採 GCC 16.1.0、2K 工作負載、10 次迭代。數字用於 RTL 模擬比較，未達官方 10 秒規則。共用 I-Cache 尚未增加 ECC 或逐位故障注入，舊版功能安全證據只適用於 M0。
 
 ---
 
-# Magpie_M0 — RISC-V SoC with Dual-Core Lockstep FuSa
+<details>
+<summary>Magpie M0 原版基準文件、架構圖與驗證紀錄</summary>
+
+## Magpie_M0 — RISC-V SoC with Dual-Core Lockstep FuSa
 
 <p align="center">
   <a href="#特色"><img alt="ISA: RV32IMC" src="https://img.shields.io/badge/ISA-RV32IMC-2f6fdf"></a>
@@ -470,6 +574,10 @@ docs/                  README.md（圖文摘要）· design_report.html · wavef
 
 </details>
 
+</details>
+
 ## 授權
 
-HDL 原始碼（`rtl/`、`ip/`、`soc/rtl/`、`fpga/`、`dv/` 的 `.v/.sv/.vh/.svh`）以 **Apache License 2.0** 授權（`SPDX-License-Identifier: Apache-2.0`），全文見 [`LICENSE`](LICENSE)。Copyright (c) 2026 WiSilicon.\n\n其餘檔案依各檔標頭；標示 `LicenseRef-WiSilicon-Proprietary` 者（部分腳本與工具檔）適用 [`docs/LICENSE.M1A`](docs/LICENSE.M1A)。
+HDL 原始碼（`rtl/`、`ip/`、`soc/rtl/`、`fpga/`、`dv/` 的 `.v/.sv/.vh/.svh`）以 **Apache License 2.0** 授權（`SPDX-License-Identifier: Apache-2.0`），全文見 [`LICENSE`](LICENSE)。Copyright (c) 2026 WiSilicon.
+
+其餘檔案依各檔標頭；標示 `LicenseRef-WiSilicon-Proprietary` 者（部分腳本與工具檔）適用 [`docs/LICENSE.M1A`](docs/LICENSE.M1A)。

@@ -1,0 +1,164 @@
+<svg viewBox="0 0 1060 744" role="img" aria-label="Magpie M0A RV32IMC CPU, compact L0 IBUF, local bypass, two-way L1 and AXI4 timing" xmlns="http://www.w3.org/2000/svg">
+<style>
+text{font-family:-apple-system,"Segoe UI","Noto Sans TC","Microsoft JhengHei",Helvetica,Arial,sans-serif}
+.bgr{fill:#ffffff}.ttl{font-size:14px;font-weight:600;fill:#1f2328}
+.blk{fill:#f6f8fa;stroke:#8c959f;stroke-width:1.2}.cpu{fill:#ddf4ff;stroke:#54aeff}.xbar{fill:#f6f8fa;stroke:#1f2328}
+.mem{fill:#fff8c5;stroke:#d4a72c}.per{fill:#dafbe1;stroke:#4ac26b}.sys{fill:#fbefff;stroke:#c297ff}.dashb{stroke-dasharray:5 3}
+.st{fill:#f6f8fa;stroke:#54aeff;stroke-width:1.4}.hot{fill:#ffebe9;stroke:#ff8182}
+.bt{font-size:15px;font-weight:700;fill:#1f2328}.bt2{font-size:13px;font-weight:600;fill:#1f2328}
+.bt3{font-size:12.5px;font-weight:600;fill:#1f2328}.bs{font-size:11px;fill:#59636e}.bm{font-size:11.5px;fill:#1f2328}
+.lbl{font-size:11px;fill:#59636e}.ln{stroke:#1f2328;stroke-width:1.4;fill:none}.dash{stroke-dasharray:5 3}.ah{fill:#1f2328}
+.irq{stroke:#bc4c00;stroke-width:1.4;fill:none;stroke-dasharray:6 3}.ahi{fill:#bc4c00}.irqt{font-size:11.5px;fill:#bc4c00}
+</style><rect class="bgr" width="1060" height="744"/><defs>
+ <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+ <marker id="rev" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0L0,5L10,10z" class="ah"/></marker>
+ <marker id="ai" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" class="ahi"/></marker>
+</defs>
+<g text-anchor="middle">
+<text x="530" y="24" class="ttl">Magpie M0A · RV32IMC CPU datapath · Multi-cycle, non-pipelined</text>
+<path d="M812 70V52H100V68" class="ln dash" marker-end="url(#ar)"/>
+<text x="460" y="46" class="lbl">Branch decision and PC-relative target</text>
+<rect x="20" y="70" width="376" height="256" rx="8" class="st"/>
+<text x="245" y="93" class="bt">Instruction fetch · rv32_ifu</text>
+<rect x="32" y="108" width="136" height="86" rx="6" class="blk cpu"/>
+<text x="100" y="129" class="bt2">Early next PC</text>
+<text x="100" y="150" class="bs">Sequential PC + 2 / 4</text>
+<text x="100" y="168" class="bs">Taken branch / JAL</text>
+<text x="100" y="185" class="bs">JALR uses normal fetch</text>
+<path d="M168 150H196" class="ln" marker-end="url(#ar)"/>
+<rect x="198" y="108" width="186" height="86" rx="6" class="blk mem"/>
+<text x="291" y="128" class="bt2">L0 IBUF · 256 entries</text>
+<text x="291" y="147" class="bs">2 ways · Valid + tag · Latches</text>
+<text x="291" y="165" class="bm">33-bit compact payload</text>
+<text x="291" y="182" class="bm">Skip redundant writes</text>
+<path d="M100 194V212H81V240" class="ln" marker-end="url(#ar)"/>
+<text x="185" y="224" class="lbl">Read on L0 and CBUF miss</text>
+<rect x="32" y="242" width="98" height="68" rx="6" class="blk"/>
+<text x="81" y="261" class="bt2">I port</text>
+<text x="81" y="280" class="bs">AXI-Lite read</text>
+<text x="81" y="297" class="bs">32-bit word</text>
+<path d="M130 276H148" class="ln" marker-end="url(#ar)"/>
+<rect x="150" y="242" width="126" height="68" rx="6" class="blk cpu"/>
+<text x="213" y="261" class="bt2">Align / expand</text>
+<text x="213" y="280" class="bs">CBUF · 16-bit parcel</text>
+<text x="213" y="297" class="bs">RV32C · rv32i_cdec</text>
+<path d="M276 276H298" class="ln" marker-end="url(#ar)"/>
+<rect x="300" y="242" width="84" height="68" rx="6" class="blk cpu"/>
+<text x="342" y="261" class="bt2">IR select</text>
+<text x="342" y="280" class="bs">ir_q</text>
+<text x="342" y="297" class="bs">32 bits</text>
+<path d="M318 194V240" class="ln" marker-end="url(#ar)"/>
+<text x="302" y="216" class="bt3">Hit</text>
+<path d="M368 242V196" class="ln dash" marker-end="url(#ar)"/>
+<text x="351" y="230" class="lbl">Fill</text>
+<path d="M384 276H408V184H418" class="ln" marker-end="url(#ar)"/>
+<g transform="translate(80 0)">
+<rect x="340" y="116" width="122" height="136" rx="8" class="blk cpu"/>
+<text x="401" y="141" class="bt">Decode</text>
+<text x="401" y="162" class="bt3">rv32_idu</text>
+<text x="401" y="186" class="bs">Opcode / funct</text>
+<text x="401" y="205" class="bs">Immediate values</text>
+<text x="401" y="224" class="bs">Illegal instructions</text>
+<path d="M462 184H488" class="ln" marker-end="url(#ar)"/>
+<rect x="490" y="116" width="124" height="136" rx="8" class="blk mem"/>
+<text x="552" y="141" class="bt">Register file</text>
+<text x="552" y="162" class="bt3">rv32_rfu</text>
+<text x="552" y="186" class="bs">32 × 32 bits · Latches</text>
+<text x="552" y="205" class="bs">x0 reads as zero</text>
+<text x="552" y="224" class="bs">2 reads · 1 write</text>
+<path d="M614 184H648" class="ln" marker-end="url(#ar)"/>
+<path d="M632 184V102H648" class="ln" marker-end="url(#ar)"/>
+<path d="M632 184V266H648" class="ln" marker-end="url(#ar)"/>
+<circle cx="632" cy="184" r="2.6" class="ah"/>
+
+<!-- Execution and memory -->
+<rect x="650" y="70" width="164" height="64" rx="8" class="blk cpu"/>
+<text x="732" y="90" class="bt">ALU and branch</text>
+<text x="732" y="108" class="bt3">rv32_alu</text>
+<text x="732" y="125" class="bs">Add, shift, compare</text>
+<rect x="650" y="152" width="164" height="64" rx="8" class="blk cpu"/>
+<text x="732" y="172" class="bt">Multiply / divide</text>
+<text x="732" y="190" class="bt3">rv32i_muldiv</text>
+<text x="732" y="207" class="bs">Fixed-latency division</text>
+<rect x="650" y="234" width="164" height="64" rx="8" class="blk cpu"/>
+<text x="732" y="254" class="bt">Load / store</text>
+<text x="732" y="272" class="bt3">rv32_lsu</text>
+<text x="732" y="289" class="bs">Early issue · Split access</text>
+<rect x="850" y="234" width="110" height="64" rx="6" class="blk"/>
+<text x="905" y="261" class="bt3">Data port</text>
+<text x="905" y="280" class="bs">AXI-Lite R/W</text>
+<path d="M816 266H848" class="ln" marker-start="url(#rev)" marker-end="url(#ar)"/>
+
+<!-- Writeback -->
+<rect x="850" y="70" width="110" height="146" rx="8" class="blk cpu"/>
+<text x="905" y="107" class="bt">Writeback</text>
+<text x="905" y="130" class="bt3">ret_wdata</text>
+<text x="905" y="155" class="bs">Execute result</text>
+<text x="905" y="174" class="bs">or load data</text>
+<path d="M814 102H848" class="ln" marker-end="url(#ar)"/>
+<path d="M814 184H848" class="ln" marker-end="url(#ar)"/>
+<path d="M814 246H832V203H848" class="ln" marker-end="url(#ar)"/>
+<path d="M960 143H972V321H552V254" class="ln" marker-end="url(#ar)"/>
+<text x="759" y="315" class="lbl">Write result to rd</text>
+
+</g>
+<path d="M81 310V356" class="ln" marker-start="url(#rev)" marker-end="url(#ar)"/>
+<text x="530" y="342" class="ttl">Instruction memory paths · Shared by the lockstep pair in DCLS mode</text>
+<rect x="20" y="358" width="184" height="118" rx="8" class="blk cpu"/>
+<text x="112" y="382" class="bt">Fetch router</text>
+<text x="112" y="403" class="bt3">m0_axi_ifetch</text>
+<text x="112" y="427" class="bs">ROM / executable SRAM</text>
+<text x="112" y="447" class="bs">Address region select</text>
+<text x="112" y="464" class="bs">One outstanding read</text>
+<path d="M204 419H227V378H248" class="ln" marker-start="url(#rev)" marker-end="url(#ar)"/>
+<path d="M227 419V449H248" class="ln" marker-end="url(#ar)"/>
+<circle cx="227" cy="419" r="2.5" class="ah"/>
+<rect x="250" y="358" width="316" height="40" rx="7" class="blk per"/>
+<text x="408" y="383" class="bt2">Local bypass · Single 32-bit read</text>
+<rect x="250" y="412" width="316" height="64" rx="7" class="blk mem"/>
+<text x="408" y="431" class="bt2">L1 I-Cache · 1 KiB synchronous SRAM</text>
+<text x="408" y="450" class="bm">16 sets × 2 ways × 32 B · LRU</text>
+<text x="408" y="467" class="bs">Per-word valid bits · Separate read and fill ports</text>
+<path d="M566 378H634" class="ln" marker-start="url(#rev)" marker-end="url(#ar)"/>
+<path d="M566 449H634" class="ln" marker-start="url(#rev)" marker-end="url(#ar)"/>
+<text x="600" y="438" class="lbl">Refill</text>
+<rect x="636" y="358" width="198" height="118" rx="8" class="blk"/>
+<text x="735" y="382" class="bt">AXI4 read master</text>
+<text x="735" y="405" class="bt3">INCR / WRAP8</text>
+<text x="735" y="427" class="bs">Critical word first on WRAP</text>
+<text x="735" y="446" class="bs">Early restart on return</text>
+<text x="735" y="464" class="bs">Drain remaining beats</text>
+<path d="M834 417H868" class="ln" marker-start="url(#rev)" marker-end="url(#ar)"/>
+<rect x="870" y="358" width="170" height="118" rx="8" class="blk mem"/>
+<text x="955" y="382" class="bt">SoC memory</text>
+<text x="955" y="405" class="bt3">AXI crossbar</text>
+<text x="955" y="428" class="bm">64 KiB boot ROM</text>
+<text x="955" y="449" class="bm">64 KiB SRAM</text>
+<text x="955" y="465" class="bs">Optional code region</text>
+<g transform="translate(0 168)">
+<rect x="20" y="344" width="376" height="64" rx="8" class="st"/>
+<text x="208" y="368" class="bt">Control FSM · One instruction at a time</text>
+<text x="208" y="390" class="bs">An early IBUF hit skips FETCH_AR and FETCH_R.</text>
+<rect x="420" y="344" width="368" height="64" rx="8" class="blk sys"/>
+<text x="604" y="368" class="bt">M-mode CSRs and traps</text>
+<text x="604" y="390" class="bs">rv32i_csr · rv32_trap · Fast IRQ · Smrnmi</text>
+<rect x="812" y="344" width="228" height="64" rx="8" class="blk sys"/>
+<text x="926" y="368" class="bt">Debug</text>
+<text x="926" y="390" class="bs">rv32_dbg · Debug 0.13.2</text>
+<rect x="20" y="426" width="1020" height="132" rx="8" class="st"/>
+<text x="530" y="449" class="bt">Clock cycles · P5 dual example · Zero wait states</text>
+<text x="138" y="476" class="bt2">EXEC to retirement</text>
+<text x="333" y="476" class="bt2">ALU / branch: 1</text>
+<text x="474" y="476" class="bt2">MUL: 2</text>
+<text x="605" y="476" class="bt2">DIV / REM: 34</text>
+<text x="775" y="476" class="bt2">Load / store: 2</text>
+<text x="942" y="476" class="bt2">Split access: 4</text>
+<path d="M40 490H1020" class="ln" opacity=".2"/>
+<text x="138" y="513" class="bt2">Extra fetch cycles</text>
+<text x="355" y="513" class="bt2">Early L0 hit: +0</text>
+<text x="610" y="513" class="bt2">Early local / L1 hit: +1</text>
+<text x="885" y="513" class="bt2">Normal local / L1 hit: +2</text>
+<text x="530" y="541" class="bs">Early L1 miss with WRAP8: +L cycles to the critical word. L is the first-beat latency. Bus stalls and cross-word reads add cycles.</text>
+</g>
+</g>
+</svg>

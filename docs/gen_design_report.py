@@ -14,6 +14,7 @@
 
   python3 docs/gen_design_report.py      # 或 make design-report
 """
+import csv
 import datetime
 import glob
 import html
@@ -166,14 +167,15 @@ SOC_SVG = r"""
 </svg>"""
 
 
-RV32_ARCH_SVG = r"""
+RV32_FRAME = r"""
 <svg viewBox="0 0 1060 576" role="img" aria-label="Magpie M0 RV32IMC datapath with IBUF lookup, fill, AXI-Lite fetch and clock cycles" class="fig">
 <defs>
  <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
  <marker id="rev" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0L0,5L10,10z" class="ah"/></marker>
  <marker id="ai" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" class="ahi"/></marker>
 </defs>
-<g text-anchor="middle">
+"""
+RV32_FETCH = r"""<g text-anchor="middle">
 <text x="530" y="24" class="ttl">Magpie M0 · RV32IMC CPU datapath · Multi-cycle, non-pipelined</text>
 <path d="M812 70V52H100V68" class="ln dash" marker-end="url(#ar)"/>
 <text x="460" y="46" class="lbl">Branch decision and PC-relative target</text>
@@ -211,7 +213,8 @@ RV32_ARCH_SVG = r"""
 <path d="M368 242V196" class="ln dash" marker-end="url(#ar)"/>
 <text x="351" y="230" class="lbl">Fill</text>
 <path d="M384 276H408V184H418" class="ln" marker-end="url(#ar)"/>
-<g transform="translate(80 0)">
+"""
+RV32_EXEC = r"""<g transform="translate(80 0)">
 <rect x="340" y="116" width="122" height="136" rx="8" class="blk cpu"/>
 <text x="401" y="141" class="bt">Decode</text>
 <text x="401" y="162" class="bt3">rv32_idu</text>
@@ -261,7 +264,8 @@ RV32_ARCH_SVG = r"""
 <text x="759" y="315" class="lbl">Write result to rd</text>
 
 </g>
-<rect x="20" y="344" width="376" height="64" rx="8" class="st"/>
+"""
+RV32_CONTROL = r"""<rect x="20" y="344" width="376" height="64" rx="8" class="st"/>
 <text x="208" y="368" class="bt">Control FSM · One instruction at a time</text>
 <text x="208" y="390" class="bs">An early IBUF hit skips FETCH_AR and FETCH_R.</text>
 <rect x="420" y="344" width="368" height="64" rx="8" class="blk sys"/>
@@ -270,7 +274,8 @@ RV32_ARCH_SVG = r"""
 <rect x="812" y="344" width="228" height="64" rx="8" class="blk sys"/>
 <text x="926" y="368" class="bt">Debug</text>
 <text x="926" y="390" class="bs">rv32_dbg · Debug 0.13.2</text>
-<rect x="20" y="426" width="1020" height="132" rx="8" class="st"/>
+"""
+RV32_TIMING = r"""<rect x="20" y="426" width="1020" height="132" rx="8" class="st"/>
 <text x="530" y="449" class="bt">Clock cycles · Default SoC settings · Zero wait states</text>
 <text x="138" y="476" class="bt2">EXEC to retirement</text>
 <text x="333" y="476" class="bt2">ALU / branch: 1</text>
@@ -284,9 +289,68 @@ RV32_ARCH_SVG = r"""
 <text x="610" y="513" class="bt2">Early word read: +1</text>
 <text x="885" y="513" class="bt2">Normal word read: +2</text>
 <text x="530" y="541" class="bs">A complete compressed instruction in CBUF can also save both fetch cycles. Cross-word reads and bus stalls can add cycles.</text>
-</g>
-</svg>
 """
+RV32_ARCH_SVG = RV32_FRAME + RV32_FETCH + RV32_EXEC + RV32_CONTROL + RV32_TIMING + "</g>\n</svg>"
+
+
+def m0a_architecture():
+    """Share the original M0 drawing and show the optional P5 dual configuration."""
+    frame = RV32_FRAME.replace('1060 576', '1060 744').replace(
+        'Magpie M0 RV32IMC datapath with IBUF lookup, fill, AXI-Lite fetch and clock cycles',
+        'Magpie M0A RV32IMC CPU, compact L0 IBUF, local bypass, two-way L1 and AXI4 timing')
+    fetch = (RV32_FETCH.replace('Magpie M0 ·', 'Magpie M0A ·')
+             .replace('IBUF · ROM instructions', 'L0 IBUF · 256 entries')
+             .replace('Direct-mapped · Valid + tag', '2 ways · Valid + tag · Latches')
+             .replace('Small OFF · Balanced 64', '33-bit compact payload')
+             .replace('Performance 128 · Default 8', 'Skip redundant writes')
+             .replace('Read if buffers cannot supply IR', 'Read on L0 and CBUF miss'))
+    execute = (RV32_EXEC.replace('x0–x31 · 32 bits', '32 × 32 bits · Latches')
+               .replace('Early division exit', 'Fixed-latency division'))
+    memory = r"""<path d="M81 310V356" class="ln" marker-start="url(#rev)" marker-end="url(#ar)"/>
+<text x="530" y="342" class="ttl">Instruction memory paths · Shared by the lockstep pair in DCLS mode</text>
+<rect x="20" y="358" width="184" height="118" rx="8" class="blk cpu"/>
+<text x="112" y="382" class="bt">Fetch router</text>
+<text x="112" y="403" class="bt3">m0_axi_ifetch</text>
+<text x="112" y="427" class="bs">ROM / executable SRAM</text>
+<text x="112" y="447" class="bs">Address region select</text>
+<text x="112" y="464" class="bs">One outstanding read</text>
+<path d="M204 419H227V378H248" class="ln" marker-start="url(#rev)" marker-end="url(#ar)"/>
+<path d="M227 419V449H248" class="ln" marker-end="url(#ar)"/>
+<circle cx="227" cy="419" r="2.5" class="ah"/>
+<rect x="250" y="358" width="316" height="40" rx="7" class="blk per"/>
+<text x="408" y="383" class="bt2">Local bypass · Single 32-bit read</text>
+<rect x="250" y="412" width="316" height="64" rx="7" class="blk mem"/>
+<text x="408" y="431" class="bt2">L1 I-Cache · 1 KiB synchronous SRAM</text>
+<text x="408" y="450" class="bm">16 sets × 2 ways × 32 B · LRU</text>
+<text x="408" y="467" class="bs">Per-word valid bits · Separate read and fill ports</text>
+<path d="M566 378H634" class="ln" marker-start="url(#rev)" marker-end="url(#ar)"/>
+<path d="M566 449H634" class="ln" marker-start="url(#rev)" marker-end="url(#ar)"/>
+<text x="600" y="438" class="lbl">Refill</text>
+<rect x="636" y="358" width="198" height="118" rx="8" class="blk"/>
+<text x="735" y="382" class="bt">AXI4 read master</text>
+<text x="735" y="405" class="bt3">INCR / WRAP8</text>
+<text x="735" y="427" class="bs">Critical word first on WRAP</text>
+<text x="735" y="446" class="bs">Early restart on return</text>
+<text x="735" y="464" class="bs">Drain remaining beats</text>
+<path d="M834 417H868" class="ln" marker-start="url(#rev)" marker-end="url(#ar)"/>
+<rect x="870" y="358" width="170" height="118" rx="8" class="blk mem"/>
+<text x="955" y="382" class="bt">SoC memory</text>
+<text x="955" y="405" class="bt3">AXI crossbar</text>
+<text x="955" y="428" class="bm">64 KiB boot ROM</text>
+<text x="955" y="449" class="bm">64 KiB SRAM</text>
+<text x="955" y="465" class="bs">Optional code region</text>
+"""
+    timing = (RV32_TIMING.replace('Default SoC settings · Zero wait states',
+                                 'P5 dual example · Zero wait states')
+              .replace('DIV / REM: 1–34', 'DIV / REM: 34')
+              .replace('Early IBUF hit: +0', 'Early L0 hit: +0')
+              .replace('Early word read: +1', 'Early local / L1 hit: +1')
+              .replace('Normal word read: +2', 'Normal local / L1 hit: +2')
+              .replace('A complete compressed instruction in CBUF can also save both fetch cycles. Cross-word reads and bus stalls can add cycles.',
+                       'Early L1 miss with WRAP8: +L cycles to the critical word. L is the first-beat latency. Bus stalls and cross-word reads add cycles.'))
+    return (frame + fetch + execute + memory + '<g transform="translate(0 168)">\n'
+            + RV32_CONTROL + timing + '</g>\n</g>\n</svg>')
+
 
 IBUF_ARCH_SVG = r"""
 <svg viewBox="0 0 980 606" role="img" aria-label="IBUF entry layout, tag comparison, fill path and conditional branch timing by configuration" class="fig">
@@ -1333,12 +1397,144 @@ def ibuf_wave(stall=False):
 def write_svgs():
     """GitHub 以 <img> 顯示 SVG，不吃頁面 CSS：輸出內嵌樣式、白底的獨立檔。"""
     os.makedirs(os.path.join(DOCS, 'img'), exist_ok=True)
-    for name, svg in (('soc_toplevel.svg', SOC_SVG), ('rv32_architecture.svg', RV32_ARCH_SVG), ('ibuf_architecture.svg', IBUF_ARCH_SVG), ('cpu_block.svg', CPU_SVG), ('cpu_fsm.svg', FSM_SVG), ('ibuf_loop.svg', ibuf_wave()), ('ibuf_stall.svg', ibuf_wave(True)), ('cpu_dcls.svg', DCLS_SVG), ('fusa_flow.svg', FUSA_SVG)):
+    for name, svg in (('soc_toplevel.svg', SOC_SVG), ('rv32_architecture.svg', RV32_ARCH_SVG), ('m0a_architecture.svg', m0a_architecture()), ('ibuf_architecture.svg', IBUF_ARCH_SVG), ('cpu_block.svg', CPU_SVG), ('cpu_fsm.svg', FSM_SVG), ('ibuf_loop.svg', ibuf_wave()), ('ibuf_stall.svg', ibuf_wave(True)), ('cpu_dcls.svg', DCLS_SVG), ('fusa_flow.svg', FUSA_SVG)):
         svg = svg.strip().replace(' class="fig"', ' xmlns="http://www.w3.org/2000/svg"', 1)
         vb = re.search(r'viewBox="0 0 (\d+) (\d+)"', svg)
         svg = svg.replace('<defs>', SVG_STYLE + '<rect class="bgr" width="%s" height="%s"/><defs>' % vb.groups(), 1)
         with open(os.path.join(DOCS, 'img', name), 'w', encoding='utf-8') as f:
             f.write(svg + '\n')
+
+
+def m0a_home():
+    """Render the M0A overview from portable benchmark and DC reports."""
+    def read(name):
+        with open(os.path.join(DOCS, 'm0a', name + '.csv'), encoding='utf-8') as f:
+            return list(csv.DictReader(f))
+
+    def metric(row, digits=3):
+        return f"{1e7/int(row['cycles']):.{digits}f}"
+
+    p4 = {r['profile']: r for r in read('p4_coremark')}
+    p5 = {r['profile']: r for r in read('p5_coremark')}
+    dc = {(r['profile'], r['run']): r for r in read('p45_dc')}
+    instr = {(r['profile'], int(r['latency'])): r
+             for src in ('p23_latency', 'p5_latency') for r in read(src)}
+    data = {(int(r['read_latency']), int(r['write_latency'])): r for r in read('p6_data')}
+
+    def ppa(name):
+        fast, low = dc[name, 'lvt'], dc[name, 'svt-ssm40']
+        return f"{float(fast['cell_um2']):,.0f} | {float(low['total_uW']):.2f}"
+
+    def sweep(name):
+        return ' | '.join(metric(instr[name, n], 4) for n in (1, 2, 4, 8, 16, 32))
+
+    lines = ["""# Magpie M0A
+
+<p align="center"><a href="docs/img/m0a_architecture.svg"><img src="docs/img/m0a_architecture.svg" width="1060" alt="Magpie M0A RV32IMC CPU with a compact L0 IBUF, local bypass, two-way L1 I-cache, AXI4 WRAP8 refill and clock cycles"></a></p>
+
+Magpie M0A 是非管線化、多週期 RV32IMC 處理器與參考 SoC，可選雙核鎖步（DCLS）。上圖以 `p5dual` 為例，標示提前取指、分支命中與執行週期。圖中的本地旁路和 SRAM 程式區可依位址範圍啟用。
+
+**本地 SRAM** 使用 256 筆 Compact IBUF 配合旁路，模擬效能由 1.528 升至 **2.549 CoreMark/MHz**。**16-cycle AXI** 使用雙路 L0、雙路 L1 與 WRAP8 可達 **2.419 CoreMark/MHz**。
+
+[完整測試與重現指令](docs/m0a/p456.md) · [P2/P3 快取比較](docs/m0a/p23.md) · [P1 本地旁路與 latch](docs/m0a/p1.md) · [前期評估](docs/m0a/README.md)
+
+## 建議組態
+
+| 組態 | L0 IBUF | L1 I-Cache | 適用情境 |
+|---|---|---|---|
+| Small | Compact 128 | 關閉 | 本地記憶體、面積優先 |
+| Balanced | Compact 128，雙路 | 選配 | 平衡面積與執行效率 |
+| Performance | Compact 256，雙路 | 1 KiB 雙路，WRAP8 | 高延遲 AXI |
+
+以上是選配建議。RTL 保留原有預設，ASIC 的 `M0_CONFIG=1/2/3` 分別使用關閉、64 筆、256 筆 IBUF。啟用 Compact、雙路與 WRAP 需要另設參數。下游只支援 INCR 時，請保留 `I_WRAP=0`。FPGA 預設使用 FF。
+
+## P4 · Compact IBUF 與寫入抑制
+
+各組使用 33-bit 指令資料與 latch 儲存，開啟 `IBUF_SUPPRESS`。表中 DC 邊界為單核 CPU，包含 GPR 與 L0。[完整開關對照](docs/m0a/p4_coremark.csv)
+
+| L0 架構 | CoreMark/MHz | LVT 面積 µm² | SVT 功耗 µW |
+|---|---:|---:|---:|"""]
+    for key, label in [('a','128 直接映射'), ('c','128 雙路'), ('e','128 + Victim 8'),
+                       ('b','256 直接映射'), ('d','256 雙路'), ('f','256 + Victim 8')]:
+        name = 'p4' + key + '1'
+        lines.append(f'| Compact {label} | {metric(p4[name])} | {ppa(name)} |')
+    lines.append("""
+256 筆直接映射的主陣列寫入由 2,816,105 次降至 306,932 次，減少 **89.1%**。同輪 SVT 總功耗估值由 129.37 降至 107.10 µW，減少 **17.2%**，執行週期相同。
+
+## P5 · AXI 取指與 SRAM 執行
+
+### AXI Latency Sweep
+
+各欄為 CoreMark/MHz。L 表示從 AR 握手到第一個 R beat 的時脈週期，之後每拍回傳一個 word。D-port 固定一拍。L0 皆為 256 筆，啟用 L1 的組合皆為 1 KiB。第一列採 [P2 B 的單字讀取對照](docs/m0a/p23_latency.csv)，全段 ROM 注入相同延遲。[P5 的 36 組原始結果](docs/m0a/p5_latency.csv)
+
+| L0 | L1 / AXI | L=1 | 2 | 4 | 8 | 16 | 32 |
+|---|---|---:|---:|---:|---:|---:|---:|""")
+    variants = [('p5incr','直接映射','單路 INCR'), ('p5wrap','直接映射','單路 WRAP'),
+                ('p5two','直接映射','雙路 INCR'), ('p5both','直接映射','雙路 WRAP'),
+                ('p5dual','雙路','雙路 WRAP'), ('p5victim','Victim 8','雙路 WRAP')]
+    for name, l0, l1 in [('p2b','直接映射','無 L1，單字讀取'), *variants]:
+        lines.append(f'| {l0} | {l1} | {sweep(name)} |')
+
+    lines.append("""
+### SRAM 執行效能
+
+同一份程式從 ROM 複製到 SRAM 後執行。前 40 KiB 為程式與唯讀資料，其餘空間供可變資料及堆疊使用。按位址失效使一般資料寫入能保留其他指令快取列。[SRAM 與 ROM 測試結果](docs/m0a/p5_coremark.csv)
+
+| SRAM 取指方式 | Cycles（10 次迭代） | CoreMark/MHz |
+|---|---:|---:|""")
+    for key, label in [('flush','每次 SRAM 寫入回應都清空 L1'), ('local','本地旁路，無 SRAM L0'),
+                       ('line','L1 按位址失效'), ('l0','SRAM L0 + 單路 L1'),
+                       ('both','SRAM L0 + 雙路 L1 + WRAP'), ('fast','SRAM L0 + 本地旁路')]:
+        row = p5['p5ram' + key]
+        lines.append(f"| {label} | {int(row['cycles']):,} | {metric(row)} |")
+
+    lines.append("""
+## TSMC 28 nm · Design Compiler
+
+此表涵蓋單核 CPU、取指橋、標籤、有效位與一顆 1 KiB 雙埠 SRAM。上方 P4 表只含 CPU。兩者皆不含 DCLS shadow、互連、後端記憶體和周邊。[36 組 DC 報告](docs/m0a/p45_dc.csv)
+
+| L0 | L1 / AXI | LVT MHz | LVT 面積 µm² | SVT 功耗 µW |
+|---|---|---:|---:|---:|""")
+    for name, l0, l1 in variants:
+        lines.append(f"| {l0} | {l1} | {dc[name, 'lvt']['MHz']} | {ppa(name)} |")
+    lines.append("""
+雙路 L0 搭配雙路 L1 和 WRAP，比 Victim 8 組合少約 6.4% LVT 面積，16-cycle AXI 效能相差約 0.23%。
+
+- **LVT** 採 SS 0.81 V、125 °C。固定映射網表在 1.50 ns 通過、1.49 ns 失敗。666.67 MHz 是 DC setup 估值，未做 APR、CTS 或 hold 簽核。
+- **SVT** 採 SS 0.81 V、−40 °C、50 MHz，以 L=1 的 CoreMark RTL SAIF 回標。內部網路直接標註率為 28.76–36.54%。相同網表重跑結果一致，跨版本仍有未釐清的估值差異，請限於同輪比較。
+
+## P6 · Data Memory Latency Sweep
+
+固定 256 筆直接映射 IBUF 與一拍取指，單獨延遲 CPU 資料讀取或寫入回應。單位為 CoreMark/MHz。[16 組 D-port 測試](docs/m0a/p6_data.csv)
+
+| 延遲（cycles） | 僅 Load 延遲 | 僅 Store 延遲 | Load + Store |
+|---:|---:|---:|---:|""")
+    for n in (1, 2, 4, 8, 16, 32):
+        lines.append(f'| {n} | {metric(data[n, 1])} | {metric(data[1, n])} | {metric(data[n, n])} |')
+    lines.append("""
+讀寫同時增加相同延遲時，Load 佔額外等待的 **77.2%**。P6 目前完成延遲量測，尚未加入 DTCM、D-Cache 或 Store Buffer。
+
+## M0A 驗證結果
+
+| 項目 | 結果 |
+|---|---|
+| 24 組單核與 DCLS CoreMark | PASS，CRC 與各組 cycles 一致 |
+| 36 組 I-port 延遲掃描 | PASS |
+| 16 組 D-port 延遲掃描 | PASS |
+| 108 組 P2/P3 回歸 | PASS，與原始 CSV 完全一致 |
+| 3 種 SRAM 原廠模型 | PASS，同步讀寫、資料保持與 DCLS 程式修改 |
+| SoC、IRQ、DCLS、FuseSoC lint | PASS |
+| 36 組 DC 合成 | PASS，QoR 違規網路數皆為零 |
+
+CoreMark 採 GCC 16.1.0、2K 工作負載、10 次迭代。數字用於 RTL 模擬比較，未達官方 10 秒規則。共用 I-Cache 尚未增加 ECC 或逐位故障注入，舊版功能安全證據只適用於 M0。
+
+---
+
+<details>
+<summary>Magpie M0 原版基準文件、架構圖與驗證紀錄</summary>
+
+""")
+    return '\n'.join(lines)
 
 
 def write_readme(soc, fpga, ref, wave, links, t_main, mul_c, div_c, board_log):
@@ -1372,19 +1568,7 @@ def write_readme(soc, fpga, ref, wave, links, t_main, mul_c, div_c, board_log):
     fi = fusa_info()
     t_d = timing(p('build', 'fpga', 'dcls', 'timing_summary.rpt'))
     u_d = util(p('build', 'fpga', 'dcls', 'utilization.rpt'))
-    md = """# Magpie M0A
-
-**[P4–P6 · Compact IBUF、雙路 I-Cache、AXI WRAP 與資料延遲](docs/m0a/p456.md)** · 24 組單核與 DCLS、36 組取指及 16 組資料延遲測試。本地 SRAM 執行由 1.528 提升至 2.549 CoreMark/MHz。16-cycle AXI 取指最高 2.425 CoreMark/MHz。
-
-**[P2 + P3 · IBUF 與同步 SRAM I-Cache](docs/m0a/p23.md)** · 18 組配置、108 組 AXI 延遲測試、TSMC 28 nm DC。1-cycle 本地 ROM 保留 256 筆 IBUF 旁路。16-cycle AXI 加上 1 KiB 快取後，模擬效能由 1.142 提升至 2.303 CoreMark/MHz。
-
-**P1 · Latch GPR / IBUF + Local Memory Fast Bypass** · [架構、實測與重現指令](docs/m0a/p1.md) · [前期 102 組評估](docs/m0a/README.md)
-
-ASIC 具名組態預設啟用 P1。Performance 採 256 筆 latch IBUF，本地 ROM 實測 2.547 CoreMark/MHz。相同 256 筆容量下，28 nm LVT 單核 DC 面積較 FF 版減少 30.1%。FPGA 與原版相容設定仍使用 FF。以下保留 Magpie M0 基準文件，舊版圖表及功能安全紀錄僅對應 M0。
-
----
-
-# Magpie_M0 — RISC-V SoC with Dual-Core Lockstep FuSa
+    md = m0a_home() + """## Magpie_M0 — RISC-V SoC with Dual-Core Lockstep FuSa
 
 <p align="center">
 {badges}
@@ -1755,9 +1939,13 @@ docs/                  README.md（圖文摘要）· design_report.html · wavef
 
 </details>
 
+</details>
+
 ## 授權
 
-HDL 原始碼（`rtl/`、`ip/`、`soc/rtl/`、`fpga/`、`dv/` 的 `.v/.sv/.vh/.svh`）以 **Apache License 2.0** 授權（`SPDX-License-Identifier: Apache-2.0`），全文見 [`LICENSE`](LICENSE)。Copyright (c) 2026 WiSilicon.\\n\\n其餘檔案依各檔標頭；標示 `LicenseRef-WiSilicon-Proprietary` 者（部分腳本與工具檔）適用 [`docs/LICENSE.M1A`](docs/LICENSE.M1A)。
+HDL 原始碼（`rtl/`、`ip/`、`soc/rtl/`、`fpga/`、`dv/` 的 `.v/.sv/.vh/.svh`）以 **Apache License 2.0** 授權（`SPDX-License-Identifier: Apache-2.0`），全文見 [`LICENSE`](LICENSE)。Copyright (c) 2026 WiSilicon.
+
+其餘檔案依各檔標頭；標示 `LicenseRef-WiSilicon-Proprietary` 者（部分腳本與工具檔）適用 [`docs/LICENSE.M1A`](docs/LICENSE.M1A)。
 """.format(
         nw=nw, npw=npw, mul=mul_c or '—', div=div_c or '—',
         wns=('+%s ns' % t_main[0]) if t_main else '—', whs=('+%s ns' % t_main[1]) if t_main else '—',
