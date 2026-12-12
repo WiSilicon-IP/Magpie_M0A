@@ -7,7 +7,12 @@ import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from p23 import ALL, P2, P3, JOINT
+import p3_dc
+
 from run_area import ROOT, CPU_FILES, TOPS, tech_tcl
+
+FRONT = {**P3, **JOINT}
 
 DEPTH = {'small': 0, 'balanced': 64, 'performance': 128}
 P1_DEPTH = {'p1small': 0, 'p1balanced': 64, 'p1128': 128, 'p1256': 256,
@@ -43,18 +48,25 @@ def activity(src, cycles, out):
 
 
 def run(profile):
-    depth = (P1_DEPTH if args.p1 else DEPTH)[profile]
+    depth = ALL[profile][0] if profile in ALL else profiles[profile]
     params = dict(TOPS['rv32i'], FETCH_EARLY=2 if depth else 1, LSU_EARLY=int(bool(depth)),
                   DIV_EARLY=0, IBUF=int(bool(depth)), IBUF_ENTRIES=depth or 8)
-    if args.p1:
+    if args.p1 or profile in ALL:
         latch = int(not profile.startswith('p1ff'))
         params.update(RF_LATCH=latch, IBUF_LATCH=latch, ZIFENCEI=1)
+    if profile in ALL:
+        _, mode, compact, size = ALL[profile]
+        params.update(IBUF_MODE=mode, IBUF_COMPACT=compact)
     out = ROOT / 'build/ppa' / args.vt / profile
     out.mkdir(parents=True, exist_ok=True)
     corner, period = CORNERS[args.vt]
     env = dict(os.environ, TECH_TCL=tech_tcl(args.m1a), PPA_CORNER=corner,
                PERIOD=str(period), M0_ROOT=str(ROOT), OUT=str(out),
                CPU_FILES=' '.join(CPU_FILES), PARAMS=','.join(f'{k}=>{v}' for k, v in params.items()))
+    if profile in FRONT:
+        db, cell = p3_dc.macro(size, corner)
+        p3_dc.wrapper(out, params, size)
+        env.update(SRAM_DB=str(db), SRAM_NAME=cell, SRAM_AW=str(size.bit_length()-3))
     if args.vt.startswith('svt'):
         src = ROOT / 'build/perf' / profile
         result = json.loads((src / 'coremark.json').read_text())['results']['single']
@@ -67,9 +79,9 @@ def run(profile):
                 raise ValueError(f'Wrong trace duration for {profile}')
             if depth:
                 ibuf = raw.split('(INSTANCE g_ibuf', 1)[1].split('(INSTANCE', 1)[0]
-                if ibuf.count(r'(data\[') != depth * 49:
+                if ibuf.count(r'(data\[') != depth * (33 if params.get('IBUF_COMPACT') else 49):
                     raise ValueError(f'Incomplete IBUF SAIF for {profile}')
-            env['SAIF'] = str(saif)
+            env['SAIF'] = str(p3_dc.front_saif(raw, out) if profile in FRONT else saif)
         else:
             activity(src, result['cycles'], out)
         env['ACTIVITY'] = str(out / 'activity.tcl')
@@ -89,15 +101,20 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('vt', choices=CORNERS)
     parser.add_argument('--m1a', type=Path, default=ROOT.parent / 'Magpie_M1A')
-    parser.add_argument('--p1', action='store_true', help='M0A latch and FF control runs')
-    parser.add_argument('--profile', choices={**DEPTH, **P1_DEPTH})
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--p3", action="store_true", help="CPU plus AXI adapter and SRAM")
+    group.add_argument('--p2', action='store_true', help='P2 indexing and payload comparison')
+    group.add_argument('--p1', action='store_true', help='M0A latch and FF control runs')
+    parser.add_argument('--profile', choices={**DEPTH, **P1_DEPTH, **ALL})
     parser.add_argument('--saif', action='store_true', help='recalculate SVT power from mapped.ddc and RTL SAIF')
     args = parser.parse_args()
-    profiles = P1_DEPTH if args.p1 else DEPTH
+    profiles = FRONT if args.p3 else P2 if args.p2 else P1_DEPTH if args.p1 else DEPTH
+    if args.p3 and args.vt not in ('lvt', 'svt-ssm40'):
+        parser.error('P3 requires matching SRAM and logic corners (lvt or svt-ssm40)')
     if args.profile and args.profile not in profiles:
-        parser.error('Use --p1 for M0A profiles only')
+        parser.error('Select the matching profile group (--p1, --p2 or --p3)')
     if args.saif and not args.vt.startswith('svt'):
         parser.error('--saif requires SVT')
     args.m1a = args.m1a.resolve()
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=6 if args.p3 else 4 if args.p2 else 3) as pool:
         list(pool.map(run, [args.profile] if args.profile else profiles))

@@ -11,7 +11,8 @@ module m0_axi_ifetch #(
   parameter integer CACHE_REGION2 = 0,
   parameter [15:0] REGION2 = 16'h8000,
   // Low KiB of REGION use single-word reads even when refill is enabled.
-  parameter integer LOCAL_ROM_KB = 0
+  parameter integer LOCAL_ROM_KB = 0,
+  parameter integer SYNC_RAM = 0
 ) (
   input wire clk, rst_n, flush_i,
   input wire [31:0] i_araddr,
@@ -59,7 +60,6 @@ module m0_axi_ifetch #(
     wire cacheable = rom_refill ||
                      (CACHE_REGION2 != 0 && i_araddr[31:16] == REGION2);
     reg [31:T] tags [0:LINES-1];
-    reg [31:0] data [0:LINES*WORDS-1];
     reg [LINES*WORDS-1:0] valid;
     wire [I+W-1:0] rd = i_araddr[T-1:2];
     wire hit = cacheable && valid[rd] && tags[idx] == i_araddr[31:T] && !flush_i;
@@ -69,7 +69,8 @@ module m0_axi_ifetch #(
     reg busy, local_pending, killed, demand;
     reg [I+W-1:0] base;
     reg [W-1:0] beat, wanted;
-    reg held;
+    reg held, held_hit;
+    wire [31:0] hit_word;
     reg [31:0] saved_data;
     reg [1:0] saved_resp;
     wire [I+W-1:0] wr = base | {{I{1'b0}},beat};
@@ -82,7 +83,8 @@ module m0_axi_ifetch #(
     wire use_bus = selected;
     wire [1:0] resp = (rlast != last_expected) ? 2'b10 :
                       (use_bus ? rresp : saved_resp);
-    assign i_rdata = local_pending ? rdata : ((held || !use_bus) ? saved_data : rdata);
+    assign i_rdata = local_pending ? rdata : (held_hit ? hit_word :
+                     ((held || !use_bus) ? saved_data : rdata));
     assign i_rresp = local_pending ? rresp : (held ? saved_resp : resp);
     assign i_rvalid = local_pending ? rvalid : (held || deliver);
     assign rready = local_pending ? i_rready : busy;
@@ -98,10 +100,23 @@ module m0_axi_ifetch #(
     wire store = busy && rvalid && !killed && !flush_i &&
                  rresp == 0 && (rlast == last_expected);
 
-    always @(posedge clk) begin
-      if (launch) tags[idx] <= i_araddr[31:T];
-      if (store) data[wr] <= rdata;
+    // The registered hit response is the SRAM Q itself. Hold the read port
+    // idle on CPU backpressure; the independent refill port may keep writing.
+    wire hit_fire = i_arvalid && i_arready && hit;
+    if (SYNC_RAM != 0) begin : g_sync
+      m0_icache_ram #(.AW(I+W)) ram (
+        .clk(clk), .we(store), .wa(wr), .wd(rdata),
+        .re(hit_fire), .ra(rd), .q(hit_word));
+    end else begin : g_async
+      reg [31:0] data [0:LINES*WORDS-1];
+      reg [31:0] hit_q;
+      always @(posedge clk) begin
+        if (store) data[wr] <= rdata;
+        if (hit_fire) hit_q <= data[rd];
+      end
+      assign hit_word = hit_q;
     end
+    always @(posedge clk) if (launch) tags[idx] <= i_araddr[31:T];
     always @(posedge clk or negedge rst_n) begin
       if (!rst_n) begin
         busy <= 0;
@@ -109,6 +124,7 @@ module m0_axi_ifetch #(
         demand <= 0;
         killed <= 0;
         held <= 0;
+        held_hit <= 0;
         valid <= 0;
         base <= 0;
         beat <= 0;
@@ -118,10 +134,10 @@ module m0_axi_ifetch #(
       end else begin
         if (addr_fire && !cacheable) local_pending <= 1;
         if (local_pending && rvalid && i_rready) local_pending <= 0;
-        if (held && i_rready) held <= 0;
-        if (i_arvalid && i_arready && hit) begin
+        if (held && i_rready) begin held <= 0; held_hit <= 0; end
+        if (hit_fire) begin
           held <= 1;
-          saved_data <= data[rd];
+          held_hit <= 1;
           saved_resp <= 0;
         end
         if (launch) begin
@@ -157,4 +173,34 @@ module m0_axi_ifetch #(
       end
     end
   end endgenerate
+endmodule
+
+// 1R1W synchronous data array. Tag and per-word validity stay outside.
+// A hit is always to a previously valid word, never to the word being filled.
+// Bind a site-local dual-port cell via M0A_SRAM_CELL and M0A_SRAM_AW.
+// No technology identifiers or library files are part of the RTL.
+module m0_icache_ram #(parameter integer AW = 8) (
+  input wire clk, we, re,
+  input wire [AW-1:0] wa, ra,
+  input wire [31:0] wd,
+  output wire [31:0] q
+);
+`ifdef M0A_SRAM_CELL
+  generate if (AW != `M0A_SRAM_AW) begin : g_width_error
+    wrong_icache_sram_geometry invalid ();
+  end endgenerate
+  wire [31:0] unused_qa;
+  `M0A_SRAM_CELL bank (
+    .CLKA(clk), .CEBA(!we), .WEBA(1'b0), .AA(wa), .DA(wd), .BWEBA(32'b0), .QA(unused_qa),
+    .CLKB(clk), .CEBB(!re), .WEBB(1'b1), .AB(ra), .DB(32'b0), .BWEBB(32'hffffffff), .QB(q),
+    .SLP(1'b0), .SD(1'b0), .WTSEL(2'b01), .RTSEL(2'b01), .VG(1'b1), .VS(1'b1), .AWT(1'b0));
+`else
+  reg [31:0] words [0:(1<<AW)-1];
+  reg [31:0] read_q;
+  always @(posedge clk) begin
+    if (we) words[wa] <= wd;
+    if (re) read_q <= words[ra];
+  end
+  assign q = read_q;
+`endif
 endmodule

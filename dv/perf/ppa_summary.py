@@ -4,6 +4,7 @@ import argparse
 import csv
 import json
 import re
+from p23 import ALL
 from run_ppa import CORNERS, DEPTH, P1_DEPTH, ROOT
 
 BUILD = ROOT / 'build'
@@ -14,13 +15,15 @@ def power(report, label):
     return float(value) * {'nW': 0.001, 'uW': 1, 'mW': 1000}[unit]
 
 
-def rows(p1=False):
-    for profile in (P1_DEPTH if p1 else DEPTH):
+def rows(p1=False, p23=False):
+    for profile in (ALL if p23 else P1_DEPTH if p1 else DEPTH):
         sim = json.loads((BUILD / 'perf' / profile / 'coremark.json').read_text())
         single, dual = (sim['results'][key] for key in ('single', 'dcls'))
         if single != dual or single['status'] != 'PASS' or sim['profile'] != profile:
             raise ValueError(f'CoreMark mismatch for {profile}')
         for run, (corner, _) in CORNERS.items():
+            if p23 and run not in ('lvt', 'svt-ssm40'):
+                continue
             if p1 and run != 'lvt' and not (
                     run == 'svt-ssm40' and profile in ('p1256', 'p1ff256')):
                 continue
@@ -40,6 +43,13 @@ def rows(p1=False):
                        cm_mhz=single['coremark_per_mhz'], period_ns=period, MHz=round(mhz, 2),
                        slack_ns=slack, cell_um2=round(area, 2), drc_nets=violations,
                        dynamic_uW='', leakage_uW='', total_uW='', nJ_per_iteration='', annotated_nets_pct='')
+            if p23:
+                macro = 0
+                if ALL[profile][3]:
+                    macro = float(re.search(r'Macro/Black Box area:\s+(\S+)', (d / 'area.rpt').read_text())[1])
+                    if not 0 < macro < area:
+                        raise ValueError(d / 'area.rpt')
+                row.update(sram_um2=round(macro, 2))
             if svt:
                 report = (d / 'saif_power.rpt').read_text()
                 annotation = (d / 'annotation.rpt').read_text()
@@ -56,10 +66,12 @@ def rows(p1=False):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('--p1', action='store_true')
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument('--p23', action='store_true')
+    group.add_argument('--p1', action='store_true')
     args = parser.parse_args()
-    results = list(rows(args.p1))
-    output = BUILD / 'ppa' / ('p1.csv' if args.p1 else 'summary.csv')
+    results = list(rows(args.p1, args.p23))
+    output = BUILD / 'ppa' / ('p23.csv' if args.p23 else 'p1.csv' if args.p1 else 'summary.csv')
     with output.open('w', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=results[0], lineterminator='\n')
         writer.writeheader()

@@ -1,5 +1,7 @@
 # Magpie M0A
 
+**[P2 + P3 · IBUF 與同步 SRAM I-Cache](docs/m0a/p23.md)** · 18 組配置、108 組 AXI 延遲測試、TSMC 28 nm DC。1-cycle 本地 ROM 保留 256 筆 IBUF 旁路。16-cycle AXI 加上 1 KiB 快取後，模擬效能由 1.142 提升至 2.303 CoreMark/MHz。
+
 **P1 · Latch GPR / IBUF + Local Memory Fast Bypass** · [架構、實測與重現指令](docs/m0a/p1.md) · [前期 102 組評估](docs/m0a/README.md)
 
 ASIC 具名組態預設啟用 P1。Performance 採 256 筆 latch IBUF，本地 ROM 實測 2.547 CoreMark/MHz。相同 256 筆容量下，28 nm LVT 單核 DC 面積較 FF 版減少 30.1%。FPGA 與原版相容設定仍使用 FF。以下保留 Magpie M0 基準文件，舊版圖表及功能安全紀錄僅對應 M0。

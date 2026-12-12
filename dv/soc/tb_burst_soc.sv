@@ -16,10 +16,11 @@ module m0_boot_image(input wire [13:0] word_addr, output reg [31:0] word_data);
   endcase
 endmodule
 
-module tb_burst_soc;
+module tb_burst_soc #(parameter integer P23 = 0, LINES = 16);
   bit clk, reset_n;
   wire dcls_err;
-  magpie_m0_top #(.M0_CONFIG(3), .I_BURST(1), .I_LOCAL_ROM_KB(0), .I_CACHE_SRAM(1)) dut (
+  magpie_m0_top #(.M0_CONFIG(3), .I_LINES(LINES), .I_SYNC_RAM(P23), .IBUF_MODE(2*P23),
+      .IBUF_COMPACT(P23), .I_BURST(1), .I_LOCAL_ROM_KB(0), .I_CACHE_SRAM(1)) dut (
     .clk(clk), .reset_n(reset_n), .uart_rx_i(1'b1), .gpio_i(0),
     .i2c_scl_i(1'b1), .i2c_sda_i(1'b1), .dcls_err_o(dcls_err),
     .dcls_selftest_i(1'b0), .dcls_err_clr_i(1'b0), .dcls_fi_i(1'b0),
@@ -27,18 +28,18 @@ module tb_burst_soc;
   always #5 clk = ~clk;
   int calls, fences, ram, rom;
   always @(posedge clk) if (reset_n) begin
-    assert (!dcls_err && !dut.cpu.u_main.ex_trap);
+    assert (!dcls_err && !dut.cpu.u_main.ex_trap) else $fatal(1,"DCLS fetch check failed at %0t", $time);
     if (dut.fence_i) begin
-      if (fences == 0) assert (dut.adapter_i.g_cache.busy);
+      if (fences == 0) assert (dut.adapter_i.g_cache.busy) else $fatal(1,"DCLS fetch check failed at %0t", $time);
       fences++;
     end
     if (dut.s_axi_arvalid[0] && dut.s_axi_arready[0]) begin
-      assert (dut.s_axi_arlen[7:0] == 7);
+      assert (dut.s_axi_arlen[7:0] == 7) else $fatal(1,"DCLS fetch check failed at %0t", $time);
       if (dut.s_axi_araddr[31:0] == 0) rom++;
       if (dut.s_axi_araddr[31:0] == 32'h80000000) ram++;
     end
     if (dut.cpu.u_main.rf_we && dut.cpu.u_main.rf_waddr == 3) begin
-      assert (dut.cpu.u_main.rf_wdata == (calls == 0 ? 7 : 11));
+      assert (dut.cpu.u_main.rf_wdata == (calls == 0 ? 7 : 11)) else $fatal(1,"DCLS fetch check failed at %0t", $time);
       calls++;
     end
   end
@@ -46,7 +47,7 @@ module tb_burst_soc;
     repeat (6) @(negedge clk);
     reset_n = 1;
     repeat (400) @(negedge clk);
-    assert (calls == 2 && fences == 3 && ram == 2 && rom >= 2);
+    assert (calls == 2 && fences == 3 && ram == 2 && rom >= 2) else $fatal(1,"DCLS fetch check failed at %0t", $time);
     $display("PASS DCLS ROM refill, FENCE.I and SRAM code patch");
     $finish;
   end

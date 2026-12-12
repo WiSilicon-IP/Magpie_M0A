@@ -7,7 +7,12 @@ int unsigned latency, remaining, expected_latency;
 // the modeled latency of the high ROM window. Check routing independently.
 wire local_rom = s_axi_araddr[31:16] == 0 &&
                  int'(s_axi_araddr[15:0]) < I_LOCAL_ROM_KB * 1024;
+`ifdef PERF_P23
+// Sweep all backing reads, including uncached single beats.
+wire [31:0] requested_latency = latency;
+`else
 wire [31:0] requested_latency = P1 != 0 && local_rom ? 32'd1 : latency;
+`endif
 int unsigned local_reads;
 initial begin
   if (!$value$plusargs("latency=%d", latency) || latency < 1 || latency > 32)

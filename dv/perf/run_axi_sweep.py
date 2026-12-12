@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Single-core I-port AR-to-R latency sweep. No changes to production RTL."""
 import argparse
+import p23
 from concurrent.futures import ThreadPoolExecutor
 import csv
 import re
@@ -12,7 +13,7 @@ PROFILES = ('small', 'balanced', 'performance', 'uncached')
 BURST = ('small16', 'line16', 'line32', 'cache512')
 M0A = ('cache128', 'cache128x16', 'cache64x16', 'cache128x8', 'cache128x16lines', 'cache256x16', 'cache256x32', 'cache128x32l8', 'single256')
 P1 = ('p1256', 'p1mixed', 'p1remote')
-BURST_PROFILES = BURST + M0A[:-1] + P1
+BURST_PROFILES = BURST + M0A[:-1] + P1 + tuple(p23.ALL)
 LATENCIES = (1, 2, 4, 8, 16, 32)
 OUT = ROOT / 'build/perf/axi'
 DV = ROOT / 'dv/perf'
@@ -49,7 +50,7 @@ def compile_profile(profile):
     with (d / 'compile.log').open('w') as log:
         sh(['verilator', '--binary', '--timing', '--assert', '-O3', '-Wno-fatal', '-Wno-lint',
             '-Wno-style', '--top-module', 'tb_perf', '--Mdir', d / 'obj', '-j', '4',
-            '-Idv/soc', '-Irtl', '-Idv/perf', '+define+PERF_' + profile.upper(),
+            '-Idv/soc', '-Irtl', '-Idv/perf', *p23.defines(profile),
             '-f', OUT / 'files.f', DV / 'tb_perf.sv'], log, cwd=ROOT)
 
 
@@ -131,9 +132,9 @@ def summarize(profiles):
                 any(r[k] != first[k] for k in ('instret', 'reads', 'eligible', 'hits',
                                               'overlap', 'branches', 'taken', 'branch_hits', 'taken_hits'))):
                 raise ValueError(f'Unexpected fetch behavior: {r}')
-        if profile in P1:
+        if profile in P1 or profile in p23.ALL:
             for row in group:
-                slow = first['reads'] - first['local_reads']
+                slow = first['reads'] - (first["local_reads"] if profile in P1 else 0)
                 if row['cycles'] != first['cycles'] + slow*(row['latency']-1):
                     raise ValueError(f'Incorrect fast path timing: {row}')
         if profile not in BURST_PROFILES:
@@ -159,6 +160,7 @@ if __name__ == '__main__':
     mode.add_argument('--burst', action='store_true')
     mode.add_argument('--m0a', action='store_true')
     mode.add_argument('--p1', action='store_true')
+    mode.add_argument("--p23", action="store_true")
     parser.add_argument('--summarize-only', action='store_true')
     args = parser.parse_args()
     profiles = BURST if args.burst else PROFILES
@@ -170,9 +172,13 @@ if __name__ == '__main__':
     if args.p1:
         profiles = P1
         OUT = OUT.parent / 'p1'
+    if args.p23:
+        profiles = tuple(p23.ALL)
+        OUT = OUT.parent / "p23"
     if not args.summarize_only:
         prepare()
-        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        with ThreadPoolExecutor(max_workers=min(6, args.jobs)) as pool:
             list(pool.map(compile_profile, profiles))
+        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
             list(pool.map(simulate, [(p, n) for n in reversed(LATENCIES) for p in profiles]))
     summarize(profiles)

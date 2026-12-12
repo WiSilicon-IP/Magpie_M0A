@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Low 4 KiB of ROM and the entire SRAM are local. Upper ROM uses INCR.
-module tb_p1_bypass;
+module tb_p1_bypass #(parameter integer SYNC = 0);
   bit clk, rst_n, flush_i, i_arvalid, i_rready, arready, rvalid, rlast;
   bit [31:0] i_araddr, rdata;
   bit [1:0] rresp;
@@ -9,7 +9,7 @@ module tb_p1_bypass;
   wire [7:0] arlen;
   wire [1:0] i_rresp;
   m0_axi_ifetch #(.ENABLE(1), .LINE_BYTES(32), .LINES(16),
-                  .LOCAL_ROM_KB(4)) dut (.*);
+                  .LOCAL_ROM_KB(4), .SYNC_RAM(SYNC)) dut (.*);
   always #5 clk = ~clk;
   task automatic local_read(input bit [31:0] addr, input bit [1:0] err);
     i_arvalid = 1;

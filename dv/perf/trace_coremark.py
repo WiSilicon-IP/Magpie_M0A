@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Generate RTL SAIF for the same firmware and timed interval as run_coremark."""
 import json
+import p23
 import re
 import subprocess
 import sys
@@ -20,7 +21,7 @@ def trace(profile):
                     '--trace-max-array', '256', '--trace-max-width', '16384',
                     '-O3', '-Wno-fatal', '-Wno-lint', '-Wno-style', '--top-module', 'tb_perf',
                     '--Mdir', obj, '-j', '4', '-Idv/soc', '-Irtl', '+define+PERF_TRACE',
-                    '+define+PERF_' + profile.upper(), '-f', out / 'files.f', 'dv/perf/tb_perf.sv'],
+                    *p23.defines(profile), '-f', out / 'files.f', 'dv/perf/tb_perf.sv'],
                    cwd=ROOT, check=True)
     sim = subprocess.run([obj / 'Vtb_perf'], cwd=out, check=True, text=True, capture_output=True)
     cycles = data['cycles']

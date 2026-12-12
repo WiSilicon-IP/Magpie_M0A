@@ -2,7 +2,8 @@
 // Copyright (c) 2026 WiSilicon. All rights reserved.
 module rv32_ifu #(parameter integer C_EXT = 0, parameter integer FETCH_EARLY = 0,
                   parameter integer ROM_FAST = 0, parameter integer IBUF = 0,
-                  parameter integer IBUF_ENTRIES = 8, parameter integer IBUF_LATCH = 0) (
+                  parameter integer IBUF_ENTRIES = 8, parameter integer IBUF_LATCH = 0,
+                  parameter integer IBUF_MODE = 0, parameter integer IBUF_COMPACT = 0) (
   input wire clk,
   input wire rst_n,
   input wire [2:0] state_q,
@@ -57,48 +58,135 @@ module rv32_ifu #(parameter integer C_EXT = 0, parameter integer FETCH_EARLY = 0
   wire [15:0] ibuf_raw;
   generate
     if ((IBUF != 0) && (ROM_FAST != 0) && (C_EXT != 0)) begin : g_ibuf
+      // MODE 0 direct, 1 XOR, 2 two-way LRU, 3/4 direct + 4/8 victim rows.
       localparam integer IW = $clog2(IBUF_ENTRIES);
-      if ((IBUF_ENTRIES < 2) || (IBUF_ENTRIES > 16384) ||
-          ((IBUF_ENTRIES & (IBUF_ENTRIES-1)) != 0)) begin : g_invalid
+      localparam integer SW = IW - ((IBUF_MODE == 2) ? 1 : 0);
+      localparam integer DW = (IBUF_COMPACT != 0) ? 33 : 49;
+      localparam integer VW = (IBUF_MODE == 4) ? 3 : 2;
+      if (IBUF_ENTRIES < 2 || IBUF_ENTRIES > 16384 ||
+          (IBUF_ENTRIES & (IBUF_ENTRIES-1)) != 0 || SW < 1 ||
+          IBUF_MODE < 0 || IBUF_MODE > 4) begin : g_invalid
         rv32i_unsupported_config bad_depth ();
       end
       reg [IBUF_ENTRIES-1:0] valid;
-      reg [14-IW:0] tag [0:IBUF_ENTRIES-1];
-      reg [48:0] data [0:IBUF_ENTRIES-1];
-      // Select the address independently of retire (including DIV early-out).
-      // Only the hit enable below needs the completed instruction.
+      reg [15:SW+1] tag [0:IBUF_ENTRIES-1];
+      reg [DW-1:0] data [0:IBUF_ENTRIES-1];
       wire [31:0] lookup = tgt_sel ? pc_imm : pc_plus4;
-      wire [IW-1:0] idx = lookup[IW:1];
       wire fence = (ir_q[6:0] == 7'b0001111);
-      assign ibuf_hit = (early_seq || early_tgt) && !fence &&
-                        (lookup[31:16] == 0) && !lookup[0] && valid[idx] &&
-                        (tag[idx] == lookup[15:IW+1]);
-      assign {ibuf_c, ibuf_raw, ibuf_ir} = data[idx];
       wire flush = zc_flush || in_debug || ((state_q == S_EXEC) && fence);
       wire fill = !flush && (state_q == S_EXEC) && rom_pc && !ex_trap &&
                   !pc_q[0] && (pc_q[15:1] != 15'h7fff);
+      wire [DW-1:0] payload, selected;
+      wire [IW-1:0] rd, wr;
+      wire primary_hit, victim_hit;
+      wire [DW-1:0] victim_data;
+      assign ibuf_hit = (early_seq || early_tgt) && !fence &&
+                        (lookup[31:16] == 0) && !lookup[0] && (primary_hit || victim_hit);
+      assign selected = primary_hit ? data[rd] : victim_data;
+      if (IBUF_COMPACT != 0) begin : g_compact
+        // Keep raw compressed parcels so traps and RVFI retain original bits.
+        wire [31:0] expanded;
+        wire unused_illegal;
+        assign payload = {ir_c_q, ir_c_q ? {16'b0,ir_raw16_q} : ir_q};
+        assign ibuf_c = selected[32];
+        assign ibuf_raw = selected[15:0];
+        rv32i_cdec decode_hit (.c_i(ibuf_raw), .i_o(expanded), .illegal_o(unused_illegal));
+        assign ibuf_ir = ibuf_c ? expanded : selected[31:0];
+      end else begin : g_expanded
+        assign payload = {ir_c_q, ir_raw16_q, ir_q};
+        assign {ibuf_c, ibuf_raw, ibuf_ir} = selected;
+      end
+      if (IBUF_MODE == 2) begin : g_two_way
+        reg [(IBUF_ENTRIES/2)-1:0] replace_way;
+        wire [SW-1:0] rs = lookup[SW:1];
+        wire [SW-1:0] ws = pc_q[SW:1];
+        wire r0 = valid[{1'b0,rs}] && tag[{1'b0,rs}] == lookup[15:SW+1];
+        wire r1 = valid[{1'b1,rs}] && tag[{1'b1,rs}] == lookup[15:SW+1];
+        wire v0 = valid[{1'b0,ws}], v1 = valid[{1'b1,ws}];
+        wire w0 = v0 && tag[{1'b0,ws}] == pc_q[15:SW+1];
+        wire w1 = v1 && tag[{1'b1,ws}] == pc_q[15:SW+1];
+        // Touch on execution, never on speculative lookup. Reuse a matching
+        // way before allocating an invalid way or replacing the older one.
+        wire way = w1 || (!w0 && v0 && (!v1 || replace_way[ws]));
+        assign wr = {way,ws};
+        assign rd = {r1,rs};
+        assign primary_hit = r0 || r1;
+        always @(posedge clk) if (fill) replace_way[ws] <= !way;
+      end else begin : g_direct
+        // XOR is reversible given the stored tag. Zero-extend short tags.
+        wire [15:0] rfold = lookup[15:0] >> (IW+1);
+        wire [15:0] wfold = pc_q[15:0] >> (IW+1);
+        assign rd = lookup[IW:1] ^ ((IBUF_MODE == 1) ? rfold[IW-1:0] : {IW{1'b0}});
+        assign wr = pc_q[IW:1] ^ ((IBUF_MODE == 1) ? wfold[IW-1:0] : {IW{1'b0}});
+        assign primary_hit = valid[rd] && tag[rd] == lookup[15:SW+1];
+      end
+      if (IBUF_MODE == 3 || IBUF_MODE == 4) begin : g_victim
+        localparam integer N = 1 << VW;
+        reg [N-1:0] vv;
+        reg [15:1] key [0:N-1];
+        reg [DW-1:0] value [0:N-1];
+        reg [VW-1:0] head, slot;
+        reg found, swap;
+        reg [DW-1:0] result;
+        integer k;
+        always @* begin
+          found = 0;
+          result = 0;
+          swap = 0;
+          slot = head;
+          for (k=0; k<N; k=k+1) begin
+            if (vv[k] && key[k] == lookup[15:1]) begin
+              found = 1;
+              result = value[k];
+            end
+            if (vv[k] && key[k] == pc_q[15:1]) begin
+              swap = 1;
+              slot = k[VW-1:0];
+            end
+          end
+        end
+        assign victim_hit = found;
+        assign victim_data = result;
+        wire evict = fill && valid[wr] && tag[wr] != pc_q[15:SW+1];
+        always @(posedge clk or negedge rst_n) begin
+          if (!rst_n) begin vv <= 0; head <= 0; end
+          else if (flush) begin vv <= 0; head <= 0; end
+          else if (evict) begin
+            vv[slot] <= 1;
+            if (!swap) head <= head + 1'b1;
+          end
+        end
+        // Swap back into the exact victim slot on re-execution, otherwise FIFO.
+        always @(posedge clk) if (evict) begin
+          key[slot] <= {tag[wr],wr};
+          value[slot] <= data[wr];
+        end
+      end else begin : g_no_victim
+        assign victim_hit = 0;
+        assign victim_data = 0;
+      end
       always @(posedge clk or negedge rst_n) begin
         if (!rst_n)
           valid <= 0;
         else if (flush)
           valid <= 0;
         else if (fill)
-          valid[pc_q[IW:1]] <= 1'b1;
+          valid[wr] <= 1'b1;
       end
       // Valid is reset independently. Lookup uses the pre-edge row when
       // lookup and fill address the same index (including a tag conflict).
       if (IBUF_LATCH != 0) begin : g_latch
-        reg [15:IW+1] write_tag_q;
-        reg [48:0] write_data_q;
+        reg [15:SW+1] write_tag_q;
+        reg [DW-1:0] write_data_q;
         always @(posedge clk) if (fill) begin
-          write_tag_q <= pc_q[15:IW+1];
-          write_data_q <= {ir_c_q, ir_raw16_q, ir_q};
+          write_tag_q <= pc_q[15:SW+1];
+          write_data_q <= payload;
         end
         genvar row;
         for (row=0; row<IBUF_ENTRIES; row=row+1) begin : g_row
           reg enable_l;
           /* verilator lint_off LATCH */
-          always @* if (!clk) enable_l = fill && pc_q[IW:1] == row[IW-1:0];
+          always @* if (!clk) enable_l = fill && wr == row[IW-1:0];
           wire row_clk = clk && enable_l;
           always @(row_clk or write_tag_q or write_data_q) if (row_clk) begin
             tag[row] <= write_tag_q;
@@ -109,8 +197,8 @@ module rv32_ifu #(parameter integer C_EXT = 0, parameter integer FETCH_EARLY = 0
       end else begin : g_ff
         // Unreset data and tags permit FPGA distributed RAM inference.
         always @(posedge clk) if (fill) begin
-          tag[pc_q[IW:1]] <= pc_q[15:IW+1];
-          data[pc_q[IW:1]] <= {ir_c_q, ir_raw16_q, ir_q};
+          tag[wr] <= pc_q[15:SW+1];
+          data[wr] <= payload;
         end
       end
     end else begin : g_no_ibuf

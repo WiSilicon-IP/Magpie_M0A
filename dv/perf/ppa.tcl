@@ -7,12 +7,20 @@ set corner $::env(PPA_CORNER)
 set db [phys_corner_dbs $corner 0]
 set_app_var target_library $db
 set_app_var link_library [concat * $db dw_foundation.sldb]
+if {[info exists ::env(SRAM_DB)]} { lappend link_library $::env(SRAM_DB) }
 set_app_var synthetic_library dw_foundation.sldb
 define_design_lib WORK -path ./work
 cd $::env(M0_ROOT)
 analyze -format verilog -vcs "+incdir+rtl $::env(CPU_FILES)"
+if {[info exists ::env(SRAM_DB)]} {
+    analyze -format verilog -vcs "+define+M0A_SRAM_CELL=$::env(SRAM_NAME) +define+M0A_SRAM_AW=$::env(SRAM_AW) soc/rtl/m0_axi_ifetch.v $::env(OUT)/front.v"
+}
 cd $::env(OUT)
-elaborate rv32i -parameters $::env(PARAMS)
+if {[info exists ::env(SRAM_DB)]} {
+    elaborate front
+} else {
+    elaborate rv32i -parameters $::env(PARAMS)
+}
 link
 uniquify
 proc constrain {ns} {
@@ -37,6 +45,9 @@ if {$fast} {
 } else {
     source $::env(ACTIVITY)
     compile_ultra -no_autoungroup -gate_clock
+}
+if {[info exists ::env(SRAM_DB)]} {
+    if {[sizeof_collection [get_cells -hierarchical -filter "ref_name == $::env(SRAM_NAME)"]] != 1} { error "Expected one cache SRAM" }
 }
 write -format ddc -hierarchy -output mapped.ddc
 report_area -nosplit > area.rpt

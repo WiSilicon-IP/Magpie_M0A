@@ -13,7 +13,11 @@ module tb_perf;
   // No overrides in the default measurement. Keep the board preset
   // identical to the FPGA wrappers and change one knob for each ablation.
   magpie_m0_top
-`ifdef PERF_P1SMALL
+`ifdef PERF_P23
+    #(.M0_CONFIG(3), .IBUF_ENTRIES(`P23_DEPTH), .IBUF_MODE(`P23_MODE),
+      .IBUF_COMPACT(`P23_COMPACT), .I_BURST(1), .I_SYNC_RAM(1),
+      .I_LOCAL_ROM_KB((`P23_LINES == 1) ? 64 : 0), .I_LINES(`P23_LINES))
+`elsif PERF_P1SMALL
     #(.M0_CONFIG(1), .I_BURST(1))
 `elsif PERF_P1BALANCED
     #(.M0_CONFIG(2), .I_BURST(1))

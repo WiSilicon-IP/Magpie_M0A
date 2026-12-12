@@ -198,3 +198,18 @@ p1-coremark:
 .PHONY: perf-p1-sweep
 perf-p1-sweep:
 	@$(call run_dv,$(PY) dv/perf/run_axi_sweep.py --p1 --jobs $(or $(JOBS),6))
+
+.PHONY: p23-test perf-p23-sweep p23-coremark
+p23-test:
+	@$(call run_dv,mkdir -p build/cpu && iverilog -g2012 -Irtl -s tb_p2 -o build/cpu/p2 rtl/rv32_ifu.v rtl/rv32i_cdec.v dv/cpu/tb_p2.sv && vvp build/cpu/p2)
+	@$(call run_dv,grep -v 'm0_boot_image.v' dv/soc/files.f >build/cpu/p23.f && iverilog -g2012 -DM0_DCLS -s tb_burst_soc -Ptb_burst_soc.P23=1 -o build/cpu/p23 -f build/cpu/p23.f dv/soc/tb_burst_soc.sv && vvp build/cpu/p23)
+	@$(call run_dv,verilator --binary --timing --assert -j 4 --top-module tb_axi_ifetch -GSYNC=1 --Mdir build/cpu/sync soc/rtl/m0_axi_ifetch.v dv/soc/tb_axi_ifetch.sv && build/cpu/sync/Vtb_axi_ifetch)
+	@$(call run_dv,verilator --binary --timing --assert -j 4 --top-module tb_p1_bypass -GSYNC=1 --Mdir build/cpu/sync_bypass soc/rtl/m0_axi_ifetch.v dv/soc/tb_p1_bypass.sv && build/cpu/sync_bypass/Vtb_p1_bypass)
+
+perf-p23-sweep:
+	@$(call run_dv,$(PY) dv/perf/run_axi_sweep.py --p23 --jobs $(or $(JOBS),6))
+
+p23-coremark:
+	@set -e; for profile in $$($(PY) dv/perf/p23.py); do \
+	  ( $(call run_dv,$(PY) dv/perf/run_coremark.py --profile $$profile) ); \
+	done

@@ -25,7 +25,10 @@ module magpie_m0_top #(
   parameter integer P1 = (M0_CONFIG != 0 && FPGA_TIMING == 0) ? 1 : 0,
   parameter integer RF_LATCH = P1,
   parameter integer IBUF_LATCH = P1,
-  parameter integer I_LOCAL_ROM_KB = (P1 != 0) ? 64 : 0
+  parameter integer I_LOCAL_ROM_KB = (P1 != 0) ? 64 : 0,
+  parameter integer IBUF_MODE = 0,
+  parameter integer IBUF_COMPACT = 0,
+  parameter integer I_SYNC_RAM = 0
 ) (
   input  wire        clk, reset_n,
   input  wire        uart_rx_i,
@@ -205,7 +208,8 @@ rv32i_dcls #(.RESET_PC(32'h0), .ZICSR(1), .M_EXT(1), .C_EXT(1), .DELAY(2),
              .DEBUG_STD(1), .FETCH_EARLY(FETCH_EARLY),
         .LSU_EARLY(LSU_EARLY), .MUL_CYCLES(MUL_CYCLES), .DIV_EARLY(DIV_EARLY), .ROM_FAST(ROM_FAST), .IBUF(IBUF),
             .IBUF_ENTRIES(IBUF_DEPTH), .ZIFENCEI((I_BURST != 0 || P1 != 0) ? 1 : 0),
-            .RF_LATCH(RF_LATCH), .IBUF_LATCH(IBUF_LATCH)) cpu (
+            .RF_LATCH(RF_LATCH), .IBUF_LATCH(IBUF_LATCH),
+            .IBUF_MODE(IBUF_MODE), .IBUF_COMPACT(IBUF_COMPACT)) cpu (
 .dcls_err_o(dcls_err_o),
 .dcls_st_ok_o(dcls_st_ok_o),
 .dcls_selftest_i(dcls_selftest_i),
@@ -219,7 +223,8 @@ rv32i #(.RESET_PC(32'h0), .ZICSR(1), .M_EXT(1), .C_EXT(1),
         .DEBUG_STD(1), .FETCH_EARLY(FETCH_EARLY),
         .LSU_EARLY(LSU_EARLY), .MUL_CYCLES(MUL_CYCLES), .DIV_EARLY(DIV_EARLY), .ROM_FAST(ROM_FAST), .IBUF(IBUF),
             .IBUF_ENTRIES(IBUF_DEPTH), .ZIFENCEI((I_BURST != 0 || P1 != 0) ? 1 : 0),
-            .RF_LATCH(RF_LATCH), .IBUF_LATCH(IBUF_LATCH)) cpu (
+            .RF_LATCH(RF_LATCH), .IBUF_LATCH(IBUF_LATCH),
+            .IBUF_MODE(IBUF_MODE), .IBUF_COMPACT(IBUF_COMPACT)) cpu (
 `endif
 .clk(clk),
 .rst_n(rst_n),
@@ -308,7 +313,7 @@ assign s_axi_arprot[2:0] = c_i_arprot;
 wire i_flush = fence_i || cpu_debug || ((I_CACHE_SRAM != 0) && m_axi_bvalid[0]);
 m0_axi_ifetch #(.ENABLE(I_BURST), .LINE_BYTES(I_LINE_BYTES), .LINES(I_LINES),
     .EARLY_RESTART(I_EARLY_RESTART), .CACHE_REGION2(I_CACHE_SRAM),
-    .LOCAL_ROM_KB(I_LOCAL_ROM_KB)) adapter_i (
+    .LOCAL_ROM_KB(I_LOCAL_ROM_KB), .SYNC_RAM(I_SYNC_RAM)) adapter_i (
     .clk(clk), .rst_n(rst_n), .flush_i(i_flush),
     .i_araddr(c_i_araddr), .i_arvalid(c_i_arvalid), .i_arready(c_i_arready),
     .i_rdata(c_i_rdata), .i_rresp(c_i_rresp), .i_rvalid(c_i_rvalid), .i_rready(c_i_rready),

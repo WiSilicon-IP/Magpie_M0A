@@ -70,7 +70,9 @@ module rv32i_dcls #(
   parameter integer IBUF_ENTRIES = 8,
   parameter integer ZIFENCEI = 0,
   parameter integer RF_LATCH = 0,
-  parameter integer IBUF_LATCH = 0
+  parameter integer IBUF_LATCH = 0,
+  parameter integer IBUF_MODE = 0,
+  parameter integer IBUF_COMPACT = 0
 ) (
   input  wire        clk,
   input  wire        rst_n,
@@ -143,7 +145,8 @@ module rv32i_dcls #(
             .RNMI_EXC_VEC(RNMI_EXC_VEC), .DEBUG_STD(DEBUG_STD), .FETCH_EARLY(FETCH_EARLY),
             .LSU_EARLY(LSU_EARLY), .MUL_CYCLES(MUL_CYCLES), .DIV_EARLY(DIV_EARLY), .ROM_FAST(ROM_FAST), .IBUF(IBUF),
             .IBUF_ENTRIES(IBUF_ENTRIES), .ZIFENCEI(ZIFENCEI),
-            .RF_LATCH(RF_LATCH), .IBUF_LATCH(IBUF_LATCH)) u_main (
+            .RF_LATCH(RF_LATCH), .IBUF_LATCH(IBUF_LATCH),
+            .IBUF_MODE(IBUF_MODE), .IBUF_COMPACT(IBUF_COMPACT)) u_main (
     .clk(clk), .rst_n(rst_n),
     .irq_m_soft_i(irq_m_soft_i), .irq_m_timer_i(irq_m_timer_i), .irq_m_ext_i(irq_m_ext_i),
     .irq_fast_i(irq_fast_i), .irq_nm_i(irq_nm_i),
@@ -239,7 +242,8 @@ module rv32i_dcls #(
             .RNMI_EXC_VEC(RNMI_EXC_VEC), .DEBUG_STD(DEBUG_STD), .FETCH_EARLY(FETCH_EARLY),
             .LSU_EARLY(LSU_EARLY), .MUL_CYCLES(MUL_CYCLES), .DIV_EARLY(DIV_EARLY), .ROM_FAST(ROM_FAST), .IBUF(IBUF),
             .IBUF_ENTRIES(IBUF_ENTRIES), .ZIFENCEI(ZIFENCEI),
-            .RF_LATCH(RF_LATCH), .IBUF_LATCH(IBUF_LATCH)) u_shadow (
+            .RF_LATCH(RF_LATCH), .IBUF_LATCH(IBUF_LATCH),
+            .IBUF_MODE(IBUF_MODE), .IBUF_COMPACT(IBUF_COMPACT)) u_shadow (
     .clk(clk), .rst_n(s_rst_n),
     .irq_m_soft_i(s_irq[0]), .irq_m_timer_i(s_irq[1]), .irq_m_ext_i(s_irq[2]),
     .irq_fast_i(s_irq[17:3]), .irq_nm_i(s_irq[18]),
