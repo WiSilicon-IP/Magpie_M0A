@@ -115,7 +115,9 @@ module rv32i #(
   parameter integer RF_LATCH = 0,
   parameter integer IBUF_LATCH = 0,
   parameter integer IBUF_MODE = 0,
-  parameter integer IBUF_COMPACT = 0
+  parameter integer IBUF_COMPACT = 0,
+  parameter integer IBUF_SUPPRESS = 0,
+  parameter integer IBUF_SRAM_KB = 0
 ) (
   input  wire        clk,
   input  wire        rst_n,
@@ -523,12 +525,17 @@ module rv32i #(
                      (early_br ? !(is_branch && br_take) : !is_branch);
   wire tgt_sel = (FETCH_EARLY != 0) && (state_q == S_EXEC) &&
                  (is_jal || (early_br && is_branch && br_take));
+  // Invalidate the L0 and residual parcel before a code write retires.
+  // DMA/SBA patching requires a halted hart or a subsequent FENCE.I.
+  wire code_write = IBUF_SRAM_KB != 0 && d_awvalid && d_awready &&
+                    d_awaddr[31:16] == 16'h8000 && {1'b0,d_awaddr[15:10]} < IBUF_SRAM_KB[6:0];
   wire ibuf_hit;
   wire [31:0] ibuf_ir;
   rv32_ifu #(.C_EXT(C_EXT), .FETCH_EARLY(FETCH_EARLY), .ROM_FAST(ROM_FAST), .IBUF(IBUF),
             .IBUF_ENTRIES(IBUF_ENTRIES), .IBUF_LATCH(IBUF_LATCH),
-            .IBUF_MODE(IBUF_MODE), .IBUF_COMPACT(IBUF_COMPACT))
-    u_ifu (.ibuf_hit(ibuf_hit), .ibuf_ir(ibuf_ir), .early_ar(early_ar), .early_cexec(early_cexec), .early_seq(early_seq), .early_tgt(early_tgt), .tgt_sel(tgt_sel), .pc_imm(pc_imm), .clk(clk), .rst_n(rst_n), .state_q(state_q), .pc_q(pc_q), .ir_q(ir_q), .i_rdata(i_rdata), .i_rresp(i_rresp), .i_rvalid(i_rvalid), .i_arready(i_arready), .is_store(is_store), .zc_flush(zc_flush || fence_i_o), .bnd_ev(bnd_ev), .halt_now(halt_now), .dcsr_step_q(dcsr_step_q), .is_jal(is_jal), .is_jalr(is_jalr), .is_branch(is_branch), .br_take(br_take), .in_debug(in_debug), .resume_go(resume_go), .ebreak_dbg(ebreak_dbg), .ex_trap(ex_trap), .bnd_pc(bnd_pc), .pc_plus4(pc_plus4), .ir_c_q(ir_c_q), .fetch_hi_q(fetch_hi_q), .cbuf_hit(cbuf_hit), .ir_raw16_q(ir_raw16_q), .fetch_low(fetch_low), .c_parcel(c_parcel), .c_expanded(c_expanded), .i_araddr(i_araddr), .i_arprot(i_arprot), .i_arvalid(i_arvalid), .i_rready(i_rready));
+            .IBUF_MODE(IBUF_MODE), .IBUF_COMPACT(IBUF_COMPACT),
+            .IBUF_SUPPRESS(IBUF_SUPPRESS), .IBUF_SRAM_KB(IBUF_SRAM_KB))
+    u_ifu (.ibuf_hit(ibuf_hit), .ibuf_ir(ibuf_ir), .early_ar(early_ar), .early_cexec(early_cexec), .early_seq(early_seq), .early_tgt(early_tgt), .tgt_sel(tgt_sel), .pc_imm(pc_imm), .clk(clk), .rst_n(rst_n), .state_q(state_q), .pc_q(pc_q), .ir_q(ir_q), .i_rdata(i_rdata), .i_rresp(i_rresp), .i_rvalid(i_rvalid), .i_arready(i_arready), .is_store(is_store), .zc_flush(zc_flush || fence_i_o || code_write), .bnd_ev(bnd_ev), .halt_now(halt_now), .dcsr_step_q(dcsr_step_q), .is_jal(is_jal), .is_jalr(is_jalr), .is_branch(is_branch), .br_take(br_take), .in_debug(in_debug), .resume_go(resume_go), .ebreak_dbg(ebreak_dbg), .ex_trap(ex_trap), .bnd_pc(bnd_pc), .pc_plus4(pc_plus4), .ir_c_q(ir_c_q), .fetch_hi_q(fetch_hi_q), .cbuf_hit(cbuf_hit), .ir_raw16_q(ir_raw16_q), .fetch_low(fetch_low), .c_parcel(c_parcel), .c_expanded(c_expanded), .i_araddr(i_araddr), .i_arprot(i_arprot), .i_arvalid(i_arvalid), .i_rready(i_rready));
 
   // ---------------------------------------------------------------- register file write
   wire dbg_gpr_wr = acc_wr && acc_gpr;

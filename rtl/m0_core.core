@@ -37,6 +37,8 @@ parameters:
   ZIFENCEI: {datatype: int, paramtype: vlogparam}
   RF_LATCH: {datatype: int, paramtype: vlogparam}
   IBUF_MODE: {datatype: int, paramtype: vlogparam}
+  IBUF_SUPPRESS: {datatype: int, paramtype: vlogparam}
+  IBUF_SRAM_KB: {datatype: int, paramtype: vlogparam}
   IBUF_COMPACT: {datatype: int, paramtype: vlogparam}
   IBUF_LATCH: {datatype: int, paramtype: vlogparam}
   IBUF_ENTRIES: {datatype: int, paramtype: vlogparam}
@@ -46,11 +48,11 @@ targets:
   default:
     filesets: [rtl]
     toplevel: rv32i
-    parameters: [ZICSR, M_EXT, C_EXT, MISALIGN, FAST_IRQ, RNMI, DEBUG_STD, FETCH_EARLY, LSU_EARLY, MUL_CYCLES, DIV_EARLY, ROM_FAST, ZIFENCEI, RF_LATCH, IBUF_MODE, IBUF_COMPACT, IBUF_LATCH, IBUF_ENTRIES, IBUF]
+    parameters: [ZICSR, M_EXT, C_EXT, MISALIGN, FAST_IRQ, RNMI, DEBUG_STD, FETCH_EARLY, LSU_EARLY, MUL_CYCLES, DIV_EARLY, ROM_FAST, ZIFENCEI, RF_LATCH, IBUF_MODE, IBUF_COMPACT, IBUF_SUPPRESS, IBUF_SRAM_KB, IBUF_LATCH, IBUF_ENTRIES, IBUF]
   lint:
     filesets: [rtl]
     toplevel: rv32i
-    parameters: [ZICSR=1, M_EXT=1, C_EXT=1, MISALIGN=1, FAST_IRQ, RNMI, DEBUG_STD, FETCH_EARLY=2, LSU_EARLY=1, MUL_CYCLES=2, DIV_EARLY=1, ROM_FAST=1, ZIFENCEI, RF_LATCH, IBUF_MODE, IBUF_COMPACT, IBUF_LATCH, IBUF_ENTRIES, IBUF=1]
+    parameters: [ZICSR=1, M_EXT=1, C_EXT=1, MISALIGN=1, FAST_IRQ, RNMI, DEBUG_STD, FETCH_EARLY=2, LSU_EARLY=1, MUL_CYCLES=2, DIV_EARLY=1, ROM_FAST=1, ZIFENCEI, RF_LATCH, IBUF_MODE, IBUF_COMPACT, IBUF_SUPPRESS, IBUF_SRAM_KB, IBUF_LATCH, IBUF_ENTRIES, IBUF=1]
     flow: lint
     flow_options:
       tool: verilator

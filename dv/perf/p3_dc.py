@@ -13,7 +13,7 @@ def macro(size, corner):
     return db, cell
 
 
-def wrapper(out, params, size):
+def wrapper(out, params, size, ways=1, wrap=0):
     rtl = (ROOT / 'rtl/rv32i.v').read_text().split('module rv32i #(', 1)[1]
     ports = rtl.split(') (', 1)[1].split('\n);', 1)[0]
     ports = re.sub(r'`ifdef RV32_RVFI.*?`endif', '', ports, flags=re.S)
@@ -31,8 +31,9 @@ def wrapper(out, params, size):
     output wire [7:0] i_arlen, input wire i_rlast, {ports});
     {' '.join(wires)}
     rv32i #({settings}) cpu ({', '.join(connections)});
-    m0_axi_ifetch #(.ENABLE(1), .LINES({size//32}), .LINE_BYTES(32), .SYNC_RAM(1))
-    adapter_i (.clk(clk), .rst_n(rst_n), .flush_i(fence_i_o || debug_mode_o),
+    m0_axi_ifetch #(.ENABLE(1), .LINES({size//32}), .LINE_BYTES(32), .SYNC_RAM(1),
+                     .WAYS({ways}), .WRAP({wrap}))
+    adapter_i (.inv_valid(1'b0), .inv_word(14'b0), .clk(clk), .rst_n(rst_n), .flush_i(fence_i_o || debug_mode_o),
         .arlen(i_arlen), .rlast(i_rlast), {', '.join(bridge)});
 endmodule
 """)

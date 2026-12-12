@@ -68,7 +68,7 @@ def rom_image(binary, path):
     return len(raw)
 
 
-def build_firmware(iterations, out, src, log):
+def build_firmware(iterations, out, src, log, sram=False):
     # Firmware (shared by single and DCLS: same ISA, same program)
     fw = out / 'fw'
     fw.mkdir(exist_ok=True)
@@ -77,7 +77,8 @@ def build_firmware(iterations, out, src, log):
     elf = fw / 'coremark.elf'
     sh(['riscv64-unknown-elf-gcc', *MARCH, *IBEX_FLAGS, '-nostdlib', '-nostartfiles', '-ffreestanding',
         f'-DITERATIONS={iterations}', f'-DFLAGS_STR="{flags_str}"', '-DM0_UART_BAUD_DIV=0',
-        '-I', port, '-I', src, '-T', port / 'link.ld', '-Wl,-Map=' + str(fw / 'coremark.map'),
+        '-I', port, '-I', src, *(['-DRUN_SRAM'] if sram else []),
+        '-T', port / ('sram.ld' if sram else 'link.ld'), '-Wl,-Map=' + str(fw / 'coremark.map'),
         port / 'crt0.S', port / 'core_portme.c', port / 'ee_printf.c', port / 'libc_min.c',
         *[src / f for f in CORE_SRCS], '-lgcc', '-o', elf], log)
     sh(['riscv64-unknown-elf-objcopy', '-O', 'binary', elf, fw / 'coremark.bin'], log)
@@ -94,7 +95,7 @@ def main():
     ap.add_argument('--iterations', type=int, default=10)
     ap.add_argument('--config', choices=['single', 'dcls', 'both'], default='both')
     ap.add_argument('--out')
-    ap.add_argument('--profile', choices=[*p23.ALL, 'p1small', 'p1balanced', 'p1128', 'p1256', 'p1ff128', 'p1ff256', 'p1mixed', 'p1remote', 'soc', 'baseline', 'no-ibuf', 'mul1', 'board', 'small', 'balanced', 'performance', 'small16', 'line16', 'line32', 'cache512'], default='soc')
+    ap.add_argument('--profile', choices=[*p23.PROFILES, 'p1small', 'p1balanced', 'p1128', 'p1256', 'p1ff128', 'p1ff256', 'p1mixed', 'p1remote', 'soc', 'baseline', 'no-ibuf', 'mul1', 'board', 'small', 'balanced', 'performance', 'small16', 'line16', 'line32', 'cache512'], default='soc')
     a = ap.parse_args()
     overrides = [] if a.profile == 'soc' else p23.defines(a.profile)
     default_out = ROOT / 'build/perf'
@@ -104,7 +105,7 @@ def main():
     src = (out if a.out else default_out) / 'coremark-src'
     fetch(src, log)
 
-    gen, rom_bytes, flags_str = build_firmware(a.iterations, out, src, log)
+    gen, rom_bytes, flags_str = build_firmware(a.iterations, out, src, log, a.profile.startswith('p5ram'))
     files = [ln for ln in (ROOT / 'dv/soc/files.f').read_text().splitlines()
              if ln.strip() and ln.strip() != 'build/soc/generated/m0_boot_image.v']
     results = {}
@@ -115,7 +116,7 @@ def main():
         fl = d / 'files.f'
         fl.write_text('\n'.join(files + [str(gen / 'm0_boot_image.v')]) + '\n')
         defs = ['+define+M0_DCLS'] if cfg == 'dcls' else []
-        if cfg == 'single' and (a.profile in p23.ALL or a.profile.startswith('p1') or a.profile in ('small', 'balanced', 'performance')):
+        if cfg == 'single' and (a.profile in p23.PROFILES or a.profile.startswith('p1') or a.profile in ('small', 'balanced', 'performance')):
             defs.append('+define+PERF_ACTIVITY')
         sh(['verilator', '--binary', '--timing', '-O3', '-Wno-fatal', '-Wno-lint', '-Wno-style',
             '--top-module', 'tb_perf', '--Mdir', d / 'obj', '-j', '4', '-Idv/soc', '-Irtl', *defs, *overrides,
@@ -146,7 +147,7 @@ def main():
     res = {'benchmark': 'CoreMark', 'profile': a.profile, 'coremark_rev': COREMARK_REV, 'flags': flags_str,
            'compiler': subprocess.run(['riscv64-unknown-elf-gcc', '--version'], capture_output=True,
                                       text=True).stdout.splitlines()[0],
-           'rom_bytes': rom_bytes, 'memory': 'Boot ROM (code, rodata) + SRAM (data, stack), zero wait states',
+           'rom_bytes': rom_bytes, 'memory': 'SRAM code and data' if a.profile.startswith('p5ram') else 'Boot ROM (code, rodata) + SRAM (data, stack), zero wait states',
            'results': results}
     (out / 'coremark.json').write_text(json.dumps(res, indent=2) + '\n')
     for cfg, r in results.items():

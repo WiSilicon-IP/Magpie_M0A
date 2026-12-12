@@ -39,7 +39,13 @@ parameters:
   ROM_FAST: {datatype: int, paramtype: vlogparam}
   RF_LATCH: {datatype: int, paramtype: vlogparam}
   IBUF_MODE: {datatype: int, paramtype: vlogparam}
+  IBUF_SUPPRESS: {datatype: int, paramtype: vlogparam}
+  IBUF_SRAM_KB: {datatype: int, paramtype: vlogparam}
   IBUF_COMPACT: {datatype: int, paramtype: vlogparam}
+  I_WRAP: {datatype: int, paramtype: vlogparam}
+  I_WAYS: {datatype: int, paramtype: vlogparam}
+  I_EXEC_KB: {datatype: int, paramtype: vlogparam}
+  I_LINE_INVAL: {datatype: int, paramtype: vlogparam}
   I_SYNC_RAM: {datatype: int, paramtype: vlogparam}
   IBUF_LATCH: {datatype: int, paramtype: vlogparam}
   P1: {datatype: int, paramtype: vlogparam}
@@ -52,11 +58,11 @@ targets:
   default:
     filesets: [rtl, rom]
     toplevel: magpie_m0_top
-    parameters: [FPGA_I2C, FPGA_TIMING, M0_CONFIG, FETCH_EARLY, LSU_EARLY, MUL_CYCLES, DIV_EARLY, ROM_FAST, RF_LATCH, IBUF_MODE, IBUF_COMPACT, I_SYNC_RAM, IBUF_LATCH, P1, I_LOCAL_ROM_KB, IBUF_ENTRIES, IBUF, I_BURST, I_LINE_BYTES, I_LINES, I_EARLY_RESTART, I_CACHE_SRAM, M0_DCLS]
+    parameters: [FPGA_I2C, FPGA_TIMING, M0_CONFIG, FETCH_EARLY, LSU_EARLY, MUL_CYCLES, DIV_EARLY, ROM_FAST, RF_LATCH, IBUF_MODE, IBUF_COMPACT, IBUF_SUPPRESS, IBUF_SRAM_KB, I_SYNC_RAM, I_WRAP, I_WAYS, I_EXEC_KB, I_LINE_INVAL, IBUF_LATCH, P1, I_LOCAL_ROM_KB, IBUF_ENTRIES, IBUF, I_BURST, I_LINE_BYTES, I_LINES, I_EARLY_RESTART, I_CACHE_SRAM, M0_DCLS]
   lint:
     filesets: [rtl, rom]
     toplevel: magpie_m0_top
-    parameters: [FPGA_I2C, FPGA_TIMING, M0_CONFIG, FETCH_EARLY, LSU_EARLY, MUL_CYCLES, DIV_EARLY, ROM_FAST, RF_LATCH, IBUF_MODE, IBUF_COMPACT, I_SYNC_RAM, IBUF_LATCH, P1, I_LOCAL_ROM_KB, IBUF_ENTRIES, IBUF, I_BURST, I_LINE_BYTES, I_LINES, I_EARLY_RESTART, I_CACHE_SRAM, M0_DCLS]
+    parameters: [FPGA_I2C, FPGA_TIMING, M0_CONFIG, FETCH_EARLY, LSU_EARLY, MUL_CYCLES, DIV_EARLY, ROM_FAST, RF_LATCH, IBUF_MODE, IBUF_COMPACT, IBUF_SUPPRESS, IBUF_SRAM_KB, I_SYNC_RAM, I_WRAP, I_WAYS, I_EXEC_KB, I_LINE_INVAL, IBUF_LATCH, P1, I_LOCAL_ROM_KB, IBUF_ENTRIES, IBUF, I_BURST, I_LINE_BYTES, I_LINES, I_EARLY_RESTART, I_CACHE_SRAM, M0_DCLS]
     flow: lint
     flow_options:
       tool: verilator
@@ -64,7 +70,7 @@ targets:
   lint_dcls:
     filesets: [rtl, rom]
     toplevel: magpie_m0_top
-    parameters: [FPGA_I2C, FPGA_TIMING, M0_CONFIG, FETCH_EARLY, LSU_EARLY, MUL_CYCLES, DIV_EARLY, ROM_FAST, RF_LATCH, IBUF_MODE, IBUF_COMPACT, I_SYNC_RAM, IBUF_LATCH, P1, I_LOCAL_ROM_KB, IBUF_ENTRIES, IBUF, I_BURST, I_LINE_BYTES, I_LINES, I_EARLY_RESTART, I_CACHE_SRAM, M0_DCLS=true]
+    parameters: [FPGA_I2C, FPGA_TIMING, M0_CONFIG, FETCH_EARLY, LSU_EARLY, MUL_CYCLES, DIV_EARLY, ROM_FAST, RF_LATCH, IBUF_MODE, IBUF_COMPACT, IBUF_SUPPRESS, IBUF_SRAM_KB, I_SYNC_RAM, I_WRAP, I_WAYS, I_EXEC_KB, I_LINE_INVAL, IBUF_LATCH, P1, I_LOCAL_ROM_KB, IBUF_ENTRIES, IBUF, I_BURST, I_LINE_BYTES, I_LINES, I_EARLY_RESTART, I_CACHE_SRAM, M0_DCLS=true]
     flow: lint
     flow_options:
       tool: verilator

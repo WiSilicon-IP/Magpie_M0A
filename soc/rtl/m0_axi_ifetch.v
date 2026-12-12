@@ -12,7 +12,11 @@ module m0_axi_ifetch #(
   parameter [15:0] REGION2 = 16'h8000,
   // Low KiB of REGION use single-word reads even when refill is enabled.
   parameter integer LOCAL_ROM_KB = 0,
-  parameter integer SYNC_RAM = 0
+  parameter integer SYNC_RAM = 0,
+  parameter integer WRAP = 0,
+  parameter integer WAYS = 1,
+  parameter integer EXEC_KB = 64,
+  parameter integer LINE_INVAL = 0
 ) (
   input wire clk, rst_n, flush_i,
   input wire [31:0] i_araddr,
@@ -22,10 +26,11 @@ module m0_axi_ifetch #(
   output wire [31:0] araddr, output wire [7:0] arlen,
   output wire arvalid, input wire arready,
   input wire [31:0] rdata, input wire [1:0] rresp,
-  input wire rvalid, rlast, output wire rready
+  input wire rvalid, rlast, output wire rready,
+  input wire inv_valid, input wire [13:0] inv_word
 );
   generate
-  if (LOCAL_ROM_KB < 0 || LOCAL_ROM_KB > 64) begin : g_bad_prefix
+  if (LOCAL_ROM_KB < 0 || LOCAL_ROM_KB > 64 || EXEC_KB < 0 || EXEC_KB > 64) begin : g_bad_prefix
     invalid_local_rom_size invalid ();
   end
   if (ENABLE == 0 || (LOCAL_ROM_KB == 64 && CACHE_REGION2 == 0)) begin : g_bypass
@@ -39,17 +44,24 @@ module m0_axi_ifetch #(
     assign rready = i_rready;
   end else begin : g_cache
     if ((LINE_BYTES != 16 && LINE_BYTES != 32) || LINES < 1 ||
-        LINES > 128 || (LINES & (LINES-1)) != 0) begin : g_bad
+        LINES > 128 || (WAYS != 1 && WAYS != 2) || LINES < WAYS || (LINES & (LINES-1)) != 0) begin : g_bad
       invalid_instruction_cache_geometry invalid ();
     end
     localparam integer WORDS = LINE_BYTES/4;
     localparam integer W = $clog2(WORDS);
     localparam integer I = $clog2(LINES);
     localparam integer IX = I == 0 ? 1 : I;
-    localparam integer T = W + 2 + I;
+    localparam integer SETS = LINES / WAYS;
+    localparam integer S = $clog2(SETS);
+    localparam integer SX = S == 0 ? 1 : S;
+    localparam integer T = W + 2 + S;
     localparam [7:0] LEN = LINE_BYTES == 16 ? 8'd3 : 8'd7;
     // Index uses the aligned line number. A single line has no index bits.
-    wire [IX-1:0] idx = (LINES == 1) ? 0 : i_araddr[W+2 +: IX];
+    wire [SX-1:0] set_idx = SETS == 1 ? 0 : i_araddr[W+2 +: SX];
+    wire [IX-1:0] first = {{(IX-SX){1'b0}},set_idx};
+    localparam integer HALF = LINES/2;
+    localparam [IX-1:0] WAY_BIT = (WAYS == 2) ? HALF[IX-1:0] : {IX{1'b0}};
+    wire [IX-1:0] second = first | WAY_BIT;
     wire [W-1:0] word_sel = i_araddr[W+1:2];
     // KiB boundaries align to both supported line sizes. No refill
     // may straddle the local / slow boundary.
@@ -58,11 +70,39 @@ module m0_axi_ifetch #(
     else assign local_word = {1'b0,i_araddr[15:10]} < LOCAL_ROM_KB[6:0];
     wire rom_refill = i_araddr[31:16] == REGION && !local_word;
     wire cacheable = rom_refill ||
-                     (CACHE_REGION2 != 0 && i_araddr[31:16] == REGION2);
+                     (CACHE_REGION2 != 0 && i_araddr[31:16] == REGION2 &&
+                      {1'b0,i_araddr[15:10]} < EXEC_KB[6:0]);
     reg [31:T] tags [0:LINES-1];
     reg [LINES*WORDS-1:0] valid;
-    wire [I+W-1:0] rd = i_araddr[T-1:2];
-    wire hit = cacheable && valid[rd] && tags[idx] == i_araddr[31:T] && !flush_i;
+    // Invalidate the matching SRAM line only, including a partial refill.
+    wire invalidate = LINE_INVAL != 0 && CACHE_REGION2 != 0 && inv_valid;
+    wire [31:0] inv_addr = {REGION2,inv_word,2'b0};
+    wire [SX-1:0] inv_set = SETS == 1 ? 0 : inv_addr[W+2 +: SX];
+    wire [IX-1:0] inv_first = {{(IX-SX){1'b0}},inv_set};
+    wire [IX-1:0] inv_second = inv_first | WAY_BIT;
+    wire inv0 = invalidate && tags[inv_first] == inv_addr[31:T];
+    wire inv1 = invalidate && WAYS == 2 && tags[inv_second] == inv_addr[31:T];
+    wire conflict = invalidate && inv_addr[31:W+2] == i_araddr[31:W+2];
+    wire match0 = tags[first] == i_araddr[31:T];
+    wire match1 = tags[second] == i_araddr[31:T];
+    // Preserve the way of a partially valid line on a retry. Avoid
+    // allocating duplicate tags after an errored speculative beat.
+    wire [IX-1:0] idx;
+    if (WAYS == 2) begin : g_ways
+      reg [SETS-1:0] lru;
+      wire v0 = |valid[first*WORDS +: WORDS];
+      wire v1 = |valid[second*WORDS +: WORDS];
+      wire use_second = (v1 && match1) || (v0 && !match0 && (!v1 || lru[set_idx]));
+      assign idx = use_second ? second : first;
+      always @(posedge clk) if (i_arvalid && i_arready && cacheable)
+        lru[set_idx] <= !use_second;
+    end else begin : g_direct
+      assign idx = first;
+    end
+    wire [I+W-1:0] rd;
+    if (LINES == 1) assign rd = word_sel;
+    else assign rd = {idx,word_sel};
+    wire hit = cacheable && valid[rd] && tags[idx] == i_araddr[31:T] && !flush_i && !conflict;
 
     // Single ID: a local request waits for any previous burst tail.
     // Once accepted, use the saved route even if the next PC changes.
@@ -73,9 +113,14 @@ module m0_axi_ifetch #(
     wire [31:0] hit_word;
     reg [31:0] saved_data;
     reg [1:0] saved_resp;
-    wire [I+W-1:0] wr = base | {{I{1'b0}},beat};
+    wire [W-1:0] offset = WRAP != 0 ? wanted + beat : beat;
+    wire [I+W-1:0] wr = base | {{I{1'b0}},offset};
+    wire [IX-1:0] active;
+    if (LINES == 1) assign active = 0;
+    else assign active = base[I+W-1:W];
+    wire kill_fill = (inv0 && inv_first == active) || (inv1 && inv_second == active);
     wire last_expected = &beat;
-    wire selected = demand && beat == wanted;
+    wire selected = demand && offset == wanted;
     // An accepted miss always drains to RLAST. Deliver only the requested
     // word's RRESP. A bad speculative word is never installed.
     wire finish = demand && rlast;
@@ -93,11 +138,11 @@ module m0_axi_ifetch #(
     wire available = !held && !demand && !local_pending;
     assign i_arready = available && (hit || (!busy && arready));
     assign arvalid = available && i_arvalid && !hit && !busy;
-    assign araddr = cacheable ? {i_araddr[31:W+2],{(W+2){1'b0}}} : i_araddr;
+    assign araddr = cacheable && WRAP == 0 ? {i_araddr[31:W+2],{(W+2){1'b0}}} : i_araddr;
     assign arlen = cacheable ? LEN : 8'd0;
     wire addr_fire = arvalid && arready;
     wire launch = addr_fire && cacheable;
-    wire store = busy && rvalid && !killed && !flush_i &&
+    wire store = busy && rvalid && !killed && !flush_i && !kill_fill &&
                  rresp == 0 && (rlast == last_expected);
 
     // The registered hit response is the SRAM Q itself. Hold the read port
@@ -164,6 +209,9 @@ module m0_axi_ifetch #(
           else if (!last_expected) beat <= beat + 1'b1;
           else killed <= 1;
         end
+        if (inv0) valid[inv_first*WORDS +: WORDS] <= 0;
+        if (inv1) valid[inv_second*WORDS +: WORDS] <= 0;
+        if (busy && kill_fill) killed <= 1;
         // Discard the tail of a stale refill without cancelling an accepted
         // transfer or changing a response already presented to the core.
         if (flush_i) begin

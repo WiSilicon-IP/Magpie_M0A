@@ -33,8 +33,9 @@ always @(posedge clk) begin
     beat <= 0;
   end else if (ar_fire) begin
     if (pending) $fatal(1, "overlapping I reads");
-    if (s_axi_arburst[1:0] != 1 || s_axi_arsize[2:0] != 2 ||
-        s_axi_araddr[11:0] + 4*(1 + int'(s_axi_arlen[7:0])) > 4096)
+    if (s_axi_arburst[1:0] != ((I_WRAP != 0 && |s_axi_arlen[7:0]) ? 2 : 1) ||
+        s_axi_arsize[2:0] != 2 || (s_axi_arburst[1:0] == 1 &&
+        s_axi_araddr[11:0] + 4*(1 + int'(s_axi_arlen[7:0])) > 4096))
       $fatal(1, "invalid instruction burst");
     pending <= 1;
     if (P1 != 0 && (s_axi_arlen[7:0] != (local_rom ? 0 : I_LINE_BYTES/4-1)))

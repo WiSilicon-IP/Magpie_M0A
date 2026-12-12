@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 WiSilicon. All rights reserved.
-// 32-bit aligned INCR reads, single-beat writes for the M0 adapters.
+// 32-bit aligned INCR and WRAP reads, single-beat writes for the M0 adapters.
 // IDW：slave 端 AXI ID 寬度（crossbar 的 IDW + master index 位元數）
 module m0_axi_mem #(parameter integer READ_ONLY = 0, parameter integer IDW = 2) (input wire clk,rst_n,
  input wire [IDW-1:0] awid, input wire [31:0] awaddr, input wire awvalid, output wire awready,
@@ -8,9 +8,12 @@ module m0_axi_mem #(parameter integer READ_ONLY = 0, parameter integer IDW = 2) 
  output reg [IDW-1:0] bid, output reg [1:0] bresp, output reg bvalid, input wire bready,
  input wire [IDW-1:0] arid, input wire [31:0] araddr, input wire [7:0] arlen, input wire arvalid, output wire arready,
  output reg [IDW-1:0] rid, output wire [31:0] rdata, output wire [1:0] rresp,
- output wire rlast, output reg rvalid, input wire rready);
+ output wire rlast, output reg rvalid, input wire rready,
+ input wire [1:0] arburst, output wire [13:0] bword);
  reg have_aw,have_w; reg [IDW-1:0] wid; reg [13:0] addr; reg [31:0] data; reg [3:0] strb;
  // 寫入在 AW 與 W 都到齊的那一拍完成（同拍到齊時不先暫存），B 回應在下一拍。
+ // AW is retained until the B handshake, even for split AW/W arrivals.
+ assign bword = addr;
  wire aw_hs = awvalid && awready;
  wire w_hs = wvalid && wready;
  wire wr_fire = (have_aw || aw_hs) && (have_w || w_hs) && !bvalid;
@@ -23,7 +26,14 @@ module m0_axi_mem #(parameter integer READ_ONLY = 0, parameter integer IDW = 2) 
  wire read_start = arvalid && arready;
  wire advance = rvalid && rready && !rlast;
  wire [13:0] read_addr = read_start ? araddr[15:2] : next_word;
- always @(posedge clk) if (read_start || advance) next_word <= read_addr + 1'b1;
+ // ARLEN is words-1, hence also the low-bit mask for legal WRAP lengths.
+ reg [13:0] mask_q;
+ wire [13:0] mask = read_start ? (arburst == 2'b10 ? {6'b0,arlen} : 14'h3fff) : mask_q;
+ always @(posedge clk) begin
+   if (read_start) mask_q <= mask;
+   if (read_start || advance)
+     next_word <= (read_addr & ~mask) | ((read_addr + 1'b1) & mask);
+ end
  generate
   if (READ_ONLY != 0) begin : g_rom
    wire [31:0] read_word;

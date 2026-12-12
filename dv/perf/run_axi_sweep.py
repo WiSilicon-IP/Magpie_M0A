@@ -13,7 +13,7 @@ PROFILES = ('small', 'balanced', 'performance', 'uncached')
 BURST = ('small16', 'line16', 'line32', 'cache512')
 M0A = ('cache128', 'cache128x16', 'cache64x16', 'cache128x8', 'cache128x16lines', 'cache256x16', 'cache256x32', 'cache128x32l8', 'single256')
 P1 = ('p1256', 'p1mixed', 'p1remote')
-BURST_PROFILES = BURST + M0A[:-1] + P1 + tuple(p23.ALL)
+BURST_PROFILES = BURST + M0A[:-1] + P1 + tuple(p23.ALL) + tuple(p23.P5)
 LATENCIES = (1, 2, 4, 8, 16, 32)
 OUT = ROOT / 'build/perf/axi'
 DV = ROOT / 'dv/perf'
@@ -132,7 +132,7 @@ def summarize(profiles):
                 any(r[k] != first[k] for k in ('instret', 'reads', 'eligible', 'hits',
                                               'overlap', 'branches', 'taken', 'branch_hits', 'taken_hits'))):
                 raise ValueError(f'Unexpected fetch behavior: {r}')
-        if profile in P1 or profile in p23.ALL:
+        if profile in P1 or profile in p23.ALL or profile in p23.P5:
             for row in group:
                 slow = first['reads'] - (first["local_reads"] if profile in P1 else 0)
                 if row['cycles'] != first['cycles'] + slow*(row['latency']-1):
@@ -160,6 +160,7 @@ if __name__ == '__main__':
     mode.add_argument('--burst', action='store_true')
     mode.add_argument('--m0a', action='store_true')
     mode.add_argument('--p1', action='store_true')
+    mode.add_argument("--p5", action="store_true")
     mode.add_argument("--p23", action="store_true")
     parser.add_argument('--summarize-only', action='store_true')
     args = parser.parse_args()
@@ -172,6 +173,9 @@ if __name__ == '__main__':
     if args.p1:
         profiles = P1
         OUT = OUT.parent / 'p1'
+    if args.p5:
+        profiles = [p for p in p23.P5 if not p.startswith('p5ram')]
+        OUT = OUT.parent / "p5"
     if args.p23:
         profiles = tuple(p23.ALL)
         OUT = OUT.parent / "p23"

@@ -9,7 +9,7 @@ module tb_p1_bypass #(parameter integer SYNC = 0);
   wire [7:0] arlen;
   wire [1:0] i_rresp;
   m0_axi_ifetch #(.ENABLE(1), .LINE_BYTES(32), .LINES(16),
-                  .LOCAL_ROM_KB(4), .SYNC_RAM(SYNC)) dut (.*);
+                  .LOCAL_ROM_KB(4), .SYNC_RAM(SYNC)) dut (.inv_valid(1'b0), .inv_word(14'b0), .*);
   always #5 clk = ~clk;
   task automatic local_read(input bit [31:0] addr, input bit [1:0] err);
     i_arvalid = 1;

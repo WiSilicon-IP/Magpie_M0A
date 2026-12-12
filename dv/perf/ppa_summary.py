@@ -4,8 +4,8 @@ import argparse
 import csv
 import json
 import re
-from p23 import ALL
-from run_ppa import CORNERS, DEPTH, P1_DEPTH, ROOT
+from p23 import ALL, P4
+from run_ppa import P5_ROM, CORNERS, DEPTH, P1_DEPTH, ROOT
 
 BUILD = ROOT / 'build'
 
@@ -15,8 +15,10 @@ def power(report, label):
     return float(value) * {'nW': 0.001, 'uW': 1, 'mW': 1000}[unit]
 
 
-def rows(p1=False, p23=False):
-    for profile in (ALL if p23 else P1_DEPTH if p1 else DEPTH):
+def rows(p1=False, p23=False, p45=False):
+    matrix = {**P4, **P5_ROM} if p45 else ALL
+    p23 = p23 or p45
+    for profile in (matrix if p23 else P1_DEPTH if p1 else DEPTH):
         sim = json.loads((BUILD / 'perf' / profile / 'coremark.json').read_text())
         single, dual = (sim['results'][key] for key in ('single', 'dcls'))
         if single != dual or single['status'] != 'PASS' or sim['profile'] != profile:
@@ -45,7 +47,7 @@ def rows(p1=False, p23=False):
                        dynamic_uW='', leakage_uW='', total_uW='', nJ_per_iteration='', annotated_nets_pct='')
             if p23:
                 macro = 0
-                if ALL[profile][3]:
+                if matrix[profile][3]:
                     macro = float(re.search(r'Macro/Black Box area:\s+(\S+)', (d / 'area.rpt').read_text())[1])
                     if not 0 < macro < area:
                         raise ValueError(d / 'area.rpt')
@@ -67,11 +69,12 @@ def rows(p1=False, p23=False):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     group = parser.add_mutually_exclusive_group()
+    group.add_argument('--p45', action='store_true')
     group.add_argument('--p23', action='store_true')
     group.add_argument('--p1', action='store_true')
     args = parser.parse_args()
-    results = list(rows(args.p1, args.p23))
-    output = BUILD / 'ppa' / ('p23.csv' if args.p23 else 'p1.csv' if args.p1 else 'summary.csv')
+    results = list(rows(args.p1, args.p23, args.p45))
+    output = BUILD / 'ppa' / ('p45.csv' if args.p45 else 'p23.csv' if args.p23 else 'p1.csv' if args.p1 else 'summary.csv')
     with output.open('w', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=results[0], lineterminator='\n')
         writer.writeheader()

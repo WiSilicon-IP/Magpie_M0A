@@ -13,8 +13,17 @@ module tb_perf;
   // No overrides in the default measurement. Keep the board preset
   // identical to the FPGA wrappers and change one knob for each ablation.
   magpie_m0_top
-`ifdef PERF_P23
+`ifdef PERF_P5
+    #(.M0_CONFIG(3), .IBUF_ENTRIES(256), .IBUF_MODE(`P5_MODE),
+      .IBUF_COMPACT(1), .IBUF_SUPPRESS(1),
+      .I_BURST(1), .I_LINES(32), .I_SYNC_RAM(1), .I_WRAP(`P5_WRAP), .I_WAYS(`P5_WAYS),
+      .I_LOCAL_ROM_KB(`P5_LOCAL), .I_CACHE_SRAM(`P5_RAM), .I_EXEC_KB(40),
+      .I_LINE_INVAL(`P5_INV), .IBUF_SRAM_KB(`P5_KB))
+`elsif PERF_P23
     #(.M0_CONFIG(3), .IBUF_ENTRIES(`P23_DEPTH), .IBUF_MODE(`P23_MODE),
+`ifdef PERF_P4
+      .IBUF_SUPPRESS(`PERF_P4),
+`endif
       .IBUF_COMPACT(`P23_COMPACT), .I_BURST(1), .I_SYNC_RAM(1),
       .I_LOCAL_ROM_KB((`P23_LINES == 1) ? 64 : 0), .I_LINES(`P23_LINES))
 `elsif PERF_P1SMALL
@@ -147,10 +156,23 @@ module tb_perf;
   bit [$bits(pins)-1:0] prev;
   int unsigned ones[$bits(pins)], flips[$bits(pins)], samples;
   bit measuring;
+`ifdef PERF_P5
+  int unsigned fetches, bursts, flushes, ram_exec, l0hits;
+`endif
+`ifdef PERF_P4
+  int unsigned touches, writes;
+`endif
   always @(posedge clk) begin
     if (dut.cpu.retire_ev && (dut.cpu.ir_q & 32'hfffff07f) == 32'hb0002073) begin
       if (measuring) begin
         $display("SAMPLES %0d", samples);
+`ifdef PERF_P5
+        $display("L1 fetches=%0d bursts=%0d flushes=%0d ram_exec=%0d hits=%0d",
+                 fetches, bursts, flushes, ram_exec, l0hits);
+`endif
+`ifdef PERF_P4
+        $display("IBUF touches=%0d writes=%0d", touches, writes);
+`endif
         for (int i = $bits(pins)-1; i >= 0; i--)
           $display("ACT %0d %0d", ones[i], flips[i]);
       end
@@ -161,6 +183,17 @@ module tb_perf;
         ones[i] += pins[i];
         flips[i] += pins[i] ^ prev[i];
       end
+`ifdef PERF_P4
+      touches += dut.cpu.u_ifu.g_ibuf.touch;
+      writes += dut.cpu.u_ifu.g_ibuf.fill;
+`endif
+`ifdef PERF_P5
+      fetches += dut.s_axi_arvalid[0] && dut.s_axi_arready[0];
+      bursts += dut.s_axi_arvalid[0] && dut.s_axi_arready[0] && |dut.s_axi_arlen[7:0];
+      flushes += dut.i_flush;
+      ram_exec += dut.cpu.retire_ev && dut.cpu.pc_q[31];
+      l0hits += dut.cpu.ibuf_hit;
+`endif
       samples++;
     end
     prev = pins;

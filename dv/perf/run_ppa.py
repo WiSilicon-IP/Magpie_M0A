@@ -7,11 +7,13 @@ import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from p23 import ALL, P2, P3, JOINT
+from p23 import ALL as BASE, P4, P2, P3, JOINT, P5, PROFILES, P5_L0
 import p3_dc
 
 from run_area import ROOT, CPU_FILES, TOPS, tech_tcl
 
+P5_ROM = {p: PROFILES[p] for p in P5 if not p.startswith('p5ram')}
+ALL = {**BASE, **P4, **P5_ROM}
 FRONT = {**P3, **JOINT}
 
 DEPTH = {'small': 0, 'balanced': 64, 'performance': 128}
@@ -57,15 +59,20 @@ def run(profile):
     if profile in ALL:
         _, mode, compact, size = ALL[profile]
         params.update(IBUF_MODE=mode, IBUF_COMPACT=compact)
+    if profile in P4:
+        params['IBUF_SUPPRESS'] = int(profile[-1])
+    if profile in P5_ROM:
+        params['IBUF_SUPPRESS'] = 1
     out = ROOT / 'build/ppa' / args.vt / profile
     out.mkdir(parents=True, exist_ok=True)
     corner, period = CORNERS[args.vt]
     env = dict(os.environ, TECH_TCL=tech_tcl(args.m1a), PPA_CORNER=corner,
                PERIOD=str(period), M0_ROOT=str(ROOT), OUT=str(out),
                CPU_FILES=' '.join(CPU_FILES), PARAMS=','.join(f'{k}=>{v}' for k, v in params.items()))
-    if profile in FRONT:
+    if profile in FRONT or profile in P5_ROM:
         db, cell = p3_dc.macro(size, corner)
-        p3_dc.wrapper(out, params, size)
+        ways, wrap = P5[profile][:2] if profile in P5_ROM else (1, 0)
+        p3_dc.wrapper(out, params, size, ways, wrap)
         env.update(SRAM_DB=str(db), SRAM_NAME=cell, SRAM_AW=str(size.bit_length()-3))
     if args.vt.startswith('svt'):
         src = ROOT / 'build/perf' / profile
@@ -81,7 +88,7 @@ def run(profile):
                 ibuf = raw.split('(INSTANCE g_ibuf', 1)[1].split('(INSTANCE', 1)[0]
                 if ibuf.count(r'(data\[') != depth * (33 if params.get('IBUF_COMPACT') else 49):
                     raise ValueError(f'Incomplete IBUF SAIF for {profile}')
-            env['SAIF'] = str(p3_dc.front_saif(raw, out) if profile in FRONT else saif)
+            env['SAIF'] = str(p3_dc.front_saif(raw, out) if profile in FRONT or profile in P5_ROM else saif)
         else:
             activity(src, result['cycles'], out)
         env['ACTIVITY'] = str(out / 'activity.tcl')
@@ -102,19 +109,32 @@ if __name__ == '__main__':
     parser.add_argument('vt', choices=CORNERS)
     parser.add_argument('--m1a', type=Path, default=ROOT.parent / 'Magpie_M1A')
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--p5joint", action="store_true", help="P5 with two-way or victim L0")
+    group.add_argument("--p5", action="store_true", help="CPU plus 1 KiB L1 ROM refill variants")
+    group.add_argument("--p4", action="store_true", help="Compact L0 write suppression")
     group.add_argument("--p3", action="store_true", help="CPU plus AXI adapter and SRAM")
     group.add_argument('--p2', action='store_true', help='P2 indexing and payload comparison')
     group.add_argument('--p1', action='store_true', help='M0A latch and FF control runs')
     parser.add_argument('--profile', choices={**DEPTH, **P1_DEPTH, **ALL})
     parser.add_argument('--saif', action='store_true', help='recalculate SVT power from mapped.ddc and RTL SAIF')
     args = parser.parse_args()
-    profiles = FRONT if args.p3 else P2 if args.p2 else P1_DEPTH if args.p1 else DEPTH
-    if args.p3 and args.vt not in ('lvt', 'svt-ssm40'):
-        parser.error('P3 requires matching SRAM and logic corners (lvt or svt-ssm40)')
+    profiles = DEPTH
+    if args.p1:
+        profiles = P1_DEPTH
+    elif args.p2:
+        profiles = P2
+    elif args.p3:
+        profiles = FRONT
+    elif args.p4:
+        profiles = P4
+    elif args.p5 or args.p5joint:
+        profiles = {p: cfg for p, cfg in P5_ROM.items() if (p in P5_L0) == args.p5joint}
+    if (args.p3 or args.p5 or args.p5joint) and args.vt not in ('lvt', 'svt-ssm40'):
+        parser.error('P3/P5 require matching SRAM and logic corners (lvt or svt-ssm40)')
     if args.profile and args.profile not in profiles:
-        parser.error('Select the matching profile group (--p1, --p2 or --p3)')
+        parser.error('Select the matching profile group (--p1 through --p5)')
     if args.saif and not args.vt.startswith('svt'):
         parser.error('--saif requires SVT')
     args.m1a = args.m1a.resolve()
-    with ThreadPoolExecutor(max_workers=6 if args.p3 else 4 if args.p2 else 3) as pool:
+    with ThreadPoolExecutor(max_workers=6 if args.p3 or args.p4 or args.p5 else 4 if args.p2 else 3) as pool:
         list(pool.map(run, [args.profile] if args.profile else profiles))

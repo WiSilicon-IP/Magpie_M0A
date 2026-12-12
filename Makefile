@@ -213,3 +213,21 @@ p23-coremark:
 	@set -e; for profile in $$($(PY) dv/perf/p23.py); do \
 	  ( $(call run_dv,$(PY) dv/perf/run_coremark.py --profile $$profile) ); \
 	done
+
+.PHONY: p45-test p45-coremark perf-p5-sweep perf-p6-sweep
+p45-test: p23-test
+	@$(call run_dv,iverilog -g2012 -s tb_p5 -o build/cpu/p5 soc/rtl/m0_axi_ifetch.v soc/rtl/m0_axi_mem.v dv/soc/tb_p5.sv && vvp build/cpu/p5)
+	@$(call run_dv,iverilog -g2012 -DM0_DCLS -s tb_burst_soc -Ptb_burst_soc.P23=1 -Ptb_burst_soc.P5=1 -o build/cpu/p5soc -f build/cpu/p23.f dv/soc/tb_burst_soc.sv && vvp build/cpu/p5soc)
+	@$(call run_dv,iverilog -g2012 -DM0_DCLS -DP5_STORE_SNOOP -s tb_burst_soc -Ptb_burst_soc.P23=1 -Ptb_burst_soc.P5=1 -o build/cpu/p5snoop -f build/cpu/p23.f dv/soc/tb_burst_soc.sv && vvp build/cpu/p5snoop)
+
+p45-coremark:
+	@set -e; for profile in $$($(PY) dv/perf/p23.py --p45); do \
+	  ( $(call run_dv,$(PY) dv/perf/run_coremark.py --profile $$profile) ); \
+	done
+	@$(call run_dv,$(PY) dv/perf/check_p45.py)
+
+perf-p5-sweep:
+	@$(call run_dv,$(PY) dv/perf/run_axi_sweep.py --p5 --jobs $(or $(JOBS),6))
+
+perf-p6-sweep:
+	@$(call run_dv,$(PY) dv/perf/run_data_sweep.py --jobs $(or $(JOBS),6))

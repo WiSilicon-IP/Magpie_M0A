@@ -29,6 +29,9 @@ _start:
   addi t1, t1, 4
   j 3b
 4:
+#ifdef RUN_SRAM
+  .word 0x0000100f /* FENCE.I after copying executable code */
+#endif
   li a0, 0
   li a1, 0
   call main

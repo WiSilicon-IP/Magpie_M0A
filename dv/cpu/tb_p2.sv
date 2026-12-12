@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-module probe #(parameter integer MODE=0, LATCH=0) (input bit clk, output bit done);
+module probe #(parameter integer MODE=0, LATCH=0, SUPPRESS=0) (input bit clk, output bit done);
   `include "rv32_defs.vh"
   bit rst_n, flush;
   bit [2:0] state;
@@ -7,7 +7,7 @@ module probe #(parameter integer MODE=0, LATCH=0) (input bit clk, output bit don
   wire hit;
   wire [31:0] result;
   rv32_ifu #(.C_EXT(1), .FETCH_EARLY(2), .ROM_FAST(1), .IBUF(1),
-      .IBUF_ENTRIES(128), .IBUF_LATCH(LATCH), .IBUF_MODE(MODE), .IBUF_COMPACT(1))
+      .IBUF_ENTRIES(128), .IBUF_LATCH(LATCH), .IBUF_MODE(MODE), .IBUF_COMPACT(1), .IBUF_SUPPRESS(SUPPRESS), .IBUF_SRAM_KB(4))
     dut (.clk, .rst_n, .state_q(state), .pc_q(pc), .ir_q(insn), .zc_flush(flush),
          .in_debug(1'b0), .ex_trap(1'b0), .early_seq(1'b0), .early_tgt(1'b1),
          .tgt_sel(1'b1), .pc_imm(lookup), .ibuf_hit(hit), .ibuf_ir(result),
@@ -68,6 +68,23 @@ module probe #(parameter integer MODE=0, LATCH=0) (input bit clk, output bit don
     flush = 1;
     @(negedge clk);
     if (hit !== 0) $fatal(1,"stale compact hit");
+    flush = 0;
+    lookup = 32'h80000040;
+    pc = lookup;
+    state = S_EXEC;
+    #1;
+    if (hit !== 0 || dut.g_ibuf.fill !== 1) $fatal(1,"SRAM cold access");
+    @(negedge clk);
+    #1;
+    if (hit !== 1 || dut.g_ibuf.fill !== !SUPPRESS) $fatal(1,"SRAM allocation");
+    state = S_FETCH_AR;
+    lookup = 32'h40;
+    #1;
+    if (hit !== 0) $fatal(1,"ROM and SRAM alias");
+    pc = 32'h80000ffe;
+    state = S_EXEC;
+    #1;
+    if (dut.g_ibuf.fill !== 0) $fatal(1,"cross-prefix instruction");
     done = 1;
   end
 endmodule
@@ -75,9 +92,9 @@ endmodule
 module tb_p2;
   bit clk;
   always #10 clk = !clk;
-  wire [9:0] done;
-  for (genvar i=0; i<10; i++) begin : g_case
-    probe #(i%5,i/5) u(clk, done[i]);
+  wire [19:0] done;
+  for (genvar i=0; i<20; i++) begin : g_case
+    probe #(i%5,(i/5)%2,i/10) u(clk, done[i]);
   end
   initial begin
     #2000;

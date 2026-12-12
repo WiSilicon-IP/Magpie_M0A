@@ -7,7 +7,7 @@ module tb_axi_ifetch #(parameter integer SYNC = 0);
   wire [31:0] i_rdata, araddr;
   wire [7:0] arlen;
   wire [1:0] i_rresp;
-  m0_axi_ifetch #(.ENABLE(1), .SYNC_RAM(SYNC), .LINES(2)) dut (.*);
+  m0_axi_ifetch #(.ENABLE(1), .SYNC_RAM(SYNC), .LINES(2)) dut (.inv_valid(1'b0), .inv_word(14'b0), .*);
   always #5 clk = ~clk;
 
   // Exercise blocking return independently of the early-restart sequence.
@@ -18,7 +18,7 @@ module tb_axi_ifetch #(parameter integer SYNC = 0);
   wire [31:0] result, addr;
   wire [1:0] error;
   wire [7:0] len;
-  m0_axi_ifetch #(.ENABLE(1), .SYNC_RAM(SYNC), .EARLY_RESTART(0)) blocking_dut (
+  m0_axi_ifetch #(.ENABLE(1), .SYNC_RAM(SYNC), .EARLY_RESTART(0)) blocking_dut (.inv_valid(1'b0), .inv_word(14'b0),
     .clk(clk), .rst_n(rst_n), .flush_i(1'b0),
     .i_araddr(32'h14), .i_arvalid(req), .i_arready(ack),
     .i_rdata(result), .i_rresp(error), .i_rvalid(response), .i_rready(ready),

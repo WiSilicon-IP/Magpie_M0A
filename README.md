@@ -1,5 +1,7 @@
 # Magpie M0A
 
+**[P4–P6 · Compact IBUF、雙路 I-Cache、AXI WRAP 與資料延遲](docs/m0a/p456.md)** · 24 組單核與 DCLS、36 組取指及 16 組資料延遲測試。本地 SRAM 執行由 1.528 提升至 2.549 CoreMark/MHz。16-cycle AXI 取指最高 2.425 CoreMark/MHz。
+
 **[P2 + P3 · IBUF 與同步 SRAM I-Cache](docs/m0a/p23.md)** · 18 組配置、108 組 AXI 延遲測試、TSMC 28 nm DC。1-cycle 本地 ROM 保留 256 筆 IBUF 旁路。16-cycle AXI 加上 1 KiB 快取後，模擬效能由 1.142 提升至 2.303 CoreMark/MHz。
 
 **P1 · Latch GPR / IBUF + Local Memory Fast Bypass** · [架構、實測與重現指令](docs/m0a/p1.md) · [前期 102 組評估](docs/m0a/README.md)
