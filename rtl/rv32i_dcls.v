@@ -67,7 +67,8 @@ module rv32i_dcls #(
   parameter integer DIV_EARLY = 0,
   parameter integer ROM_FAST = 0,
   parameter integer IBUF = 0,
-  parameter integer IBUF_ENTRIES = 8
+  parameter integer IBUF_ENTRIES = 8,
+  parameter integer ZIFENCEI = 0
 ) (
   input  wire        clk,
   input  wire        rst_n,
@@ -127,17 +128,19 @@ module rv32i_dcls #(
 `include "rvfi_ports.svh"
 `endif
   , input wire [14:0] irq_fast_i,
-    input wire        irq_nm_i
+    input wire        irq_nm_i,
+    output wire       fence_i_o
 );
   localparam integer OW = 187;
   localparam integer IW = 129;
 
+  wire shadow_fence, delayed_fence;
   // ---------------------------------------------------------------- main core
   rv32i #(.RESET_PC(RESET_PC), .ZICSR(ZICSR), .M_EXT(M_EXT), .C_EXT(C_EXT), .MISALIGN(MISALIGN),
             .FAST_IRQ(FAST_IRQ), .RNMI(RNMI), .RNMI_VEC(RNMI_VEC),
             .RNMI_EXC_VEC(RNMI_EXC_VEC), .DEBUG_STD(DEBUG_STD), .FETCH_EARLY(FETCH_EARLY),
             .LSU_EARLY(LSU_EARLY), .MUL_CYCLES(MUL_CYCLES), .DIV_EARLY(DIV_EARLY), .ROM_FAST(ROM_FAST), .IBUF(IBUF),
-            .IBUF_ENTRIES(IBUF_ENTRIES)) u_main (
+            .IBUF_ENTRIES(IBUF_ENTRIES), .ZIFENCEI(ZIFENCEI)) u_main (
     .clk(clk), .rst_n(rst_n),
     .irq_m_soft_i(irq_m_soft_i), .irq_m_timer_i(irq_m_timer_i), .irq_m_ext_i(irq_m_ext_i),
     .irq_fast_i(irq_fast_i), .irq_nm_i(irq_nm_i),
@@ -152,7 +155,7 @@ module rv32i_dcls #(
     .dm_hart_halted_o(dm_hart_halted_o), .debug_mode_o(debug_mode_o),
     .dm_acc_en_i(dm_acc_en_i), .dm_acc_write_i(dm_acc_write_i), .dm_acc_regno_i(dm_acc_regno_i),
     .dm_acc_wdata_i(dm_acc_wdata_i), .dm_acc_rdata_o(dm_acc_rdata_o), .dm_acc_err_o(dm_acc_err_o),
-    .halt_o(halt_o), .halt_cause_o(halt_cause_o)
+    .fence_i_o(fence_i_o), .halt_o(halt_o), .halt_cause_o(halt_cause_o)
 `ifdef RV32_RVFI
     , .rvfi_valid(rvfi_valid), .rvfi_order(rvfi_order), .rvfi_insn(rvfi_insn),
     .rvfi_trap(rvfi_trap), .rvfi_halt(rvfi_halt), .rvfi_intr(rvfi_intr),
@@ -232,7 +235,7 @@ module rv32i_dcls #(
             .FAST_IRQ(FAST_IRQ), .RNMI(RNMI), .RNMI_VEC(RNMI_VEC),
             .RNMI_EXC_VEC(RNMI_EXC_VEC), .DEBUG_STD(DEBUG_STD), .FETCH_EARLY(FETCH_EARLY),
             .LSU_EARLY(LSU_EARLY), .MUL_CYCLES(MUL_CYCLES), .DIV_EARLY(DIV_EARLY), .ROM_FAST(ROM_FAST), .IBUF(IBUF),
-            .IBUF_ENTRIES(IBUF_ENTRIES)) u_shadow (
+            .IBUF_ENTRIES(IBUF_ENTRIES), .ZIFENCEI(ZIFENCEI)) u_shadow (
     .clk(clk), .rst_n(s_rst_n),
     .irq_m_soft_i(s_irq[0]), .irq_m_timer_i(s_irq[1]), .irq_m_ext_i(s_irq[2]),
     .irq_fast_i(s_irq[17:3]), .irq_nm_i(s_irq[18]),
@@ -247,7 +250,7 @@ module rv32i_dcls #(
     .dm_hart_halted_o(s_hart_halted), .debug_mode_o(s_debug_mode),
     .dm_acc_en_i(s_acc_en), .dm_acc_write_i(s_acc_wr), .dm_acc_regno_i(s_acc_regno),
     .dm_acc_wdata_i(s_acc_wdata), .dm_acc_rdata_o(s_acc_rdata), .dm_acc_err_o(s_acc_err),
-    .halt_o(s_halt), .halt_cause_o(s_halt_cause)
+    .fence_i_o(shadow_fence), .halt_o(s_halt), .halt_cause_o(s_halt_cause)
 `ifdef RV32_RVFI
     /* verilator lint_off PINCONNECTEMPTY */
     , .rvfi_valid(), .rvfi_order(), .rvfi_insn(), .rvfi_trap(), .rvfi_halt(), .rvfi_intr(),
@@ -271,6 +274,10 @@ module rv32i_dcls #(
   wire [OW-1:0] m_dly;
   dcls_delay #(.W(OW), .N(DELAY)) u_dly_out (.clk(clk), .rst_ni(rst_n), .d_i(m_out), .q_o(m_dly));
 
+  // Compare the optional sideband separately to preserve all FI bit indices.
+  dcls_delay #(.W(1), .N(DELAY)) u_dly_fence (
+    .clk(clk), .rst_ni(rst_n), .d_i(fence_i_o), .q_o(delayed_fence));
+  wire fence_err = cmp_en && (delayed_fence != shadow_fence);
   wire [7:0] err_cnt;   // mismatch-cycle counter: observable in simulation, not a port
   wire unused_err_cnt = &{1'b0, err_cnt};
   localparam integer PEND_LIM = DELAY + 64;   // a request waits at most DELAY + 64 cycles
@@ -280,7 +287,7 @@ module rv32i_dcls #(
     end
   endgenerate
   dcls_cmp #(.W(OW), .CW(8), .ST_LIM(2), .PEND_LIM(PEND_LIM)) u_cmp (
-    .clk(clk), .rst_ni(rst_n), .en_i(cmp_en), .a_i(m_dly), .b_i(s_out), .ext_err_i(rst_xerr),
+    .clk(clk), .rst_ni(rst_n), .en_i(cmp_en), .a_i(m_dly), .b_i(s_out), .ext_err_i(rst_xerr || fence_err),
     .selftest_i(dcls_selftest_i), .clr_i(dcls_err_clr_i),
     .err_o(dcls_err_o), .cnt_o(err_cnt), .st_ok_o(dcls_st_ok_o));
 endmodule

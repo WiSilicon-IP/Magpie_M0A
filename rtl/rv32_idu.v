@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 WiSilicon. All rights reserved.
-module rv32_idu #(parameter integer M_EXT = 0) (
+module rv32_idu #(parameter integer M_EXT = 0, parameter integer ZIFENCEI = 0) (
   input wire [31:0] ir_q,
   output wire [6:0] opc,
   output wire [4:0] rd,
@@ -78,7 +78,7 @@ module rv32_idu #(parameter integer M_EXT = 0) (
                          (f3 == 3'b101) ? ((f7 == 7'b0000000) || (f7 == 7'b0100000)) : 1'b1;
       OP_OP:     legal_base = (f7 == 7'b0000000) ||
                          ((f7 == 7'b0100000) && ((f3 == 3'b000) || (f3 == 3'b101)));
-      OP_MISC:   legal_base = (f3 == 3'b000);            // FENCE; FENCE.I (Zifencei) is illegal
+      OP_MISC:   legal_base = (f3 == 3'b000) || ((ZIFENCEI != 0) && (f3 == 3'b001));
       OP_SYSTEM: legal_base = is_ecall || is_ebreak;
       default:   legal_base = 1'b0;
     endcase

@@ -31,6 +31,7 @@ ip/periph/apb_i2c/rtl/apb_i2c_core.v
 ip/periph/apb_i2c/rtl/apb_i2c_fifo.v
 ip/periph/apb_i2c/rtl/apb_i2c_regs.v
 rtl/axil2axi4.v
+soc/rtl/m0_axi_ifetch.v
 soc/rtl/m0_axi_mem.v
 soc/rtl/clint.v
 soc/rtl/axi4_to_reg.v

@@ -161,3 +161,22 @@ perf-ppa-dc:
 	@$(PY) dv/perf/run_ppa.py svt --saif
 	@$(PY) dv/perf/run_ppa.py svt-ssm40 --saif
 	@$(PY) dv/perf/ppa_summary.py
+
+.PHONY: perf-axi-sweep
+perf-axi-sweep:
+	@$(call run_dv,$(PY) dv/perf/run_axi_sweep.py --jobs $(or $(JOBS),6))
+
+.PHONY: perf-burst-sweep burst-test burst-soc-test
+perf-burst-sweep:
+	@$(call run_dv,$(PY) dv/perf/run_axi_sweep.py --burst --jobs $(or $(JOBS),6))
+
+burst-test burst-soc-test: private export MAKEFLAGS += PYTHON3=$(PY)
+burst-soc-test:
+	@$(call run_dv,mkdir -p build/cpu && grep -v 'm0_boot_image.v' dv/soc/files.f >build/cpu/burst.f && verilator --binary --timing --assert -Wno-fatal -Wno-PINMISSING -j 4 --top-module tb_burst_soc --Mdir build/cpu/burst_soc -DM0_DCLS -f build/cpu/burst.f dv/soc/tb_burst_soc.sv && build/cpu/burst_soc/Vtb_burst_soc)
+
+burst-test: burst-soc-test
+	@$(call run_dv,verilator --binary --timing --assert -j 4 --top-module tb_axi_ifetch --Mdir build/cpu/ifetch soc/rtl/m0_axi_ifetch.v dv/soc/tb_axi_ifetch.sv && build/cpu/ifetch/Vtb_axi_ifetch)
+
+.PHONY: perf-m0a-sweep
+perf-m0a-sweep:
+	@$(call run_dv,$(PY) dv/perf/run_axi_sweep.py --m0a --jobs $(or $(JOBS),6))

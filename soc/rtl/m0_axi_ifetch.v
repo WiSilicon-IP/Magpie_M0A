@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: Apache-2.0
+// Single-word instruction requests to a 32-bit, single-ID AXI4 read master.
+// One outstanding bus transaction. Only complete, side-effect-free 64 KiB
+// regions may be enabled. Other addresses always use a single transfer.
+module m0_axi_ifetch #(
+  parameter integer ENABLE = 0,
+  parameter integer LINE_BYTES = 16,
+  parameter integer LINES = 1,
+  parameter integer EARLY_RESTART = 1,
+  parameter [15:0] REGION = 16'h0000,
+  parameter integer CACHE_REGION2 = 0,
+  parameter [15:0] REGION2 = 16'h8000
+) (
+  input wire clk, rst_n, flush_i,
+  input wire [31:0] i_araddr,
+  input wire i_arvalid, output wire i_arready,
+  output wire [31:0] i_rdata, output wire [1:0] i_rresp,
+  output wire i_rvalid, input wire i_rready,
+  output wire [31:0] araddr, output wire [7:0] arlen,
+  output wire arvalid, input wire arready,
+  input wire [31:0] rdata, input wire [1:0] rresp,
+  input wire rvalid, rlast, output wire rready
+);
+  generate if (ENABLE == 0) begin : g_bypass
+    assign araddr = i_araddr;
+    assign arlen = 0;
+    assign arvalid = i_arvalid;
+    assign i_arready = arready;
+    assign i_rdata = rdata;
+    assign i_rresp = rresp;
+    assign i_rvalid = rvalid;
+    assign rready = i_rready;
+  end else begin : g_cache
+    if ((LINE_BYTES != 16 && LINE_BYTES != 32) || LINES < 1 ||
+        LINES > 128 || (LINES & (LINES-1)) != 0) begin : g_bad
+      invalid_instruction_cache_geometry invalid ();
+    end
+    localparam integer WORDS = LINE_BYTES/4;
+    localparam integer W = $clog2(WORDS);
+    localparam integer I = $clog2(LINES);
+    localparam integer IX = I == 0 ? 1 : I;
+    localparam integer T = W + 2 + I;
+    localparam [7:0] LEN = LINE_BYTES == 16 ? 8'd3 : 8'd7;
+    // Index uses the aligned line number. A single line has no index bits.
+    wire [IX-1:0] idx = (LINES == 1) ? 0 : i_araddr[W+2 +: IX];
+    wire [W-1:0] word_sel = i_araddr[W+1:2];
+    wire cacheable = i_araddr[31:16] == REGION ||
+                     (CACHE_REGION2 != 0 && i_araddr[31:16] == REGION2);
+    reg [31:T] tags [0:LINES-1];
+    reg [31:0] data [0:LINES*WORDS-1];
+    reg [LINES*WORDS-1:0] valid;
+    wire [I+W-1:0] rd = i_araddr[T-1:2];
+    wire hit = cacheable && valid[rd] && tags[idx] == i_araddr[31:T] && !flush_i;
+
+    reg busy, burst, killed, demand;
+    reg [I+W-1:0] base;
+    reg [W-1:0] beat, wanted;
+    reg held;
+    reg [31:0] saved_data;
+    reg [1:0] saved_resp;
+    wire [I+W-1:0] wr = base | {{I{1'b0}},beat};
+    wire last_expected = !burst || (&beat);
+    wire selected = demand && beat == wanted;
+    // An accepted miss always drains to RLAST. Deliver only the requested
+    // word's RRESP. A bad speculative word is never installed.
+    wire finish = demand && rlast;
+    wire deliver = busy && rvalid && (finish || (EARLY_RESTART != 0 && selected));
+    wire use_bus = selected;
+    wire [1:0] resp = (rlast != last_expected) ? 2'b10 :
+                      (use_bus ? rresp : saved_resp);
+    assign i_rdata = held || !use_bus ? saved_data : rdata;
+    assign i_rresp = held ? saved_resp : resp;
+    assign i_rvalid = held || deliver;
+    assign rready = busy;
+    // No speculative address acceptance. During a refill, either service
+    // a valid word or stall until the word arrives / the AXI slot is free.
+    wire available = !held && !demand;
+    assign i_arready = available && (hit || (!busy && arready));
+    assign arvalid = available && i_arvalid && !hit && !busy;
+    assign araddr = cacheable ? {i_araddr[31:W+2],{(W+2){1'b0}}} : i_araddr;
+    assign arlen = cacheable ? LEN : 8'd0;
+    wire launch = arvalid && arready;
+    wire store = busy && rvalid && burst && !killed && !flush_i &&
+                 rresp == 0 && (rlast == last_expected);
+
+    always @(posedge clk) begin
+      if (launch && cacheable) tags[idx] <= i_araddr[31:T];
+      if (store) data[wr] <= rdata;
+    end
+    always @(posedge clk or negedge rst_n) begin
+      if (!rst_n) begin
+        busy <= 0;
+        burst <= 0;
+        demand <= 0;
+        killed <= 0;
+        held <= 0;
+        valid <= 0;
+        base <= 0;
+        beat <= 0;
+        wanted <= 0;
+        saved_resp <= 0;
+        saved_data <= 0;
+      end else begin
+        if (held && i_rready) held <= 0;
+        if (i_arvalid && i_arready && hit) begin
+          held <= 1;
+          saved_data <= data[rd];
+          saved_resp <= 0;
+        end
+        if (launch) begin
+          busy <= 1;
+          demand <= 1;
+          burst <= cacheable;
+          killed <= 0;
+          beat <= 0;
+          wanted <= cacheable ? word_sel : 0;
+          base <= (rd >> W) << W;
+          if (cacheable) valid[idx*WORDS +: WORDS] <= 0;
+        end
+        if (busy && rvalid) begin
+          if (selected) begin
+            saved_data <= rdata;
+            saved_resp <= resp;
+          end
+          if (deliver) begin
+            held <= !i_rready;
+            demand <= 0;
+            saved_resp <= resp;
+          end
+          if (store) valid[wr] <= 1;
+          if (rlast) busy <= 0;
+          else if (!last_expected) beat <= beat + 1'b1;
+          else killed <= 1;
+        end
+        // Discard the tail of a stale refill without cancelling an accepted
+        // transfer or changing a response already presented to the core.
+        if (flush_i) begin
+          valid <= 0;
+          killed <= 1;
+        end
+      end
+    end
+  end endgenerate
+endmodule

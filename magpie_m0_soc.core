@@ -8,6 +8,7 @@ filesets:
       - "wisilicon:m0:top:1.0.0"
       - "wisilicon:m0:platform:1.0.0"
     files:
+      - soc/rtl/m0_axi_ifetch.v
       - soc/rtl/m0_axi_mem.v
       - soc/rtl/clint.v
       - soc/rtl/axi4_to_reg.v
@@ -23,6 +24,11 @@ filesets:
     file_type: systemVerilogSource
 
 parameters:
+  I_BURST: {datatype: int, paramtype: vlogparam}
+  I_LINE_BYTES: {datatype: int, paramtype: vlogparam}
+  I_LINES: {datatype: int, paramtype: vlogparam}
+  I_EARLY_RESTART: {datatype: int, paramtype: vlogparam}
+  I_CACHE_SRAM: {datatype: int, paramtype: vlogparam}
   M0_CONFIG: {datatype: int, paramtype: vlogparam}
   FPGA_TIMING: {datatype: int, paramtype: vlogparam}
   FPGA_I2C: {datatype: int, paramtype: vlogparam}
@@ -39,11 +45,11 @@ targets:
   default:
     filesets: [rtl, rom]
     toplevel: magpie_m0_top
-    parameters: [FPGA_I2C, FPGA_TIMING, M0_CONFIG, FETCH_EARLY, LSU_EARLY, MUL_CYCLES, DIV_EARLY, ROM_FAST, IBUF_ENTRIES, IBUF, M0_DCLS]
+    parameters: [FPGA_I2C, FPGA_TIMING, M0_CONFIG, FETCH_EARLY, LSU_EARLY, MUL_CYCLES, DIV_EARLY, ROM_FAST, IBUF_ENTRIES, IBUF, I_BURST, I_LINE_BYTES, I_LINES, I_EARLY_RESTART, I_CACHE_SRAM, M0_DCLS]
   lint:
     filesets: [rtl, rom]
     toplevel: magpie_m0_top
-    parameters: [FPGA_I2C, FPGA_TIMING, M0_CONFIG, FETCH_EARLY, LSU_EARLY, MUL_CYCLES, DIV_EARLY, ROM_FAST, IBUF_ENTRIES, IBUF, M0_DCLS]
+    parameters: [FPGA_I2C, FPGA_TIMING, M0_CONFIG, FETCH_EARLY, LSU_EARLY, MUL_CYCLES, DIV_EARLY, ROM_FAST, IBUF_ENTRIES, IBUF, I_BURST, I_LINE_BYTES, I_LINES, I_EARLY_RESTART, I_CACHE_SRAM, M0_DCLS]
     flow: lint
     flow_options:
       tool: verilator
@@ -51,7 +57,7 @@ targets:
   lint_dcls:
     filesets: [rtl, rom]
     toplevel: magpie_m0_top
-    parameters: [FPGA_I2C, FPGA_TIMING, M0_CONFIG, FETCH_EARLY, LSU_EARLY, MUL_CYCLES, DIV_EARLY, ROM_FAST, IBUF_ENTRIES, IBUF, M0_DCLS=true]
+    parameters: [FPGA_I2C, FPGA_TIMING, M0_CONFIG, FETCH_EARLY, LSU_EARLY, MUL_CYCLES, DIV_EARLY, ROM_FAST, IBUF_ENTRIES, IBUF, I_BURST, I_LINE_BYTES, I_LINES, I_EARLY_RESTART, I_CACHE_SRAM, M0_DCLS=true]
     flow: lint
     flow_options:
       tool: verilator

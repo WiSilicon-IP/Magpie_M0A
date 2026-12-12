@@ -13,7 +13,7 @@
   cycle-exact for the selected RTL parameters and simulated memory latencies.
 
   dv/perf/run_coremark.py [--iterations N] [--config single|dcls|both] [--out DIR]
-                          [--profile soc|baseline|no-ibuf|mul1|board|small|balanced|performance]
+                          [--profile soc|baseline|no-ibuf|mul1|board|small|balanced|performance|small16|line16|line32|cache512]
 """
 import argparse
 import json
@@ -67,21 +67,7 @@ def rom_image(binary, path):
     return len(raw)
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--iterations', type=int, default=10)
-    ap.add_argument('--config', choices=['single', 'dcls', 'both'], default='both')
-    ap.add_argument('--out')
-    ap.add_argument('--profile', choices=['soc', 'baseline', 'no-ibuf', 'mul1', 'board', 'small', 'balanced', 'performance'], default='soc')
-    a = ap.parse_args()
-    overrides = [] if a.profile == 'soc' else ['+define+PERF_' + a.profile.upper().replace('-', '_')]
-    default_out = ROOT / 'build/perf'
-    out = (ROOT / a.out if a.out else default_out if a.profile == 'soc' else default_out / a.profile).resolve()
-    out.mkdir(parents=True, exist_ok=True)
-    log = open(out / 'coremark.log', 'w')
-    src = (out if a.out else default_out) / 'coremark-src'
-    fetch(src, log)
-
+def build_firmware(iterations, out, src, log):
     # Firmware (shared by single and DCLS: same ISA, same program)
     fw = out / 'fw'
     fw.mkdir(exist_ok=True)
@@ -89,7 +75,7 @@ def main():
     flags_str = ' '.join(MARCH + IBEX_FLAGS)
     elf = fw / 'coremark.elf'
     sh(['riscv64-unknown-elf-gcc', *MARCH, *IBEX_FLAGS, '-nostdlib', '-nostartfiles', '-ffreestanding',
-        f'-DITERATIONS={a.iterations}', f'-DFLAGS_STR="{flags_str}"', '-DM0_UART_BAUD_DIV=0',
+        f'-DITERATIONS={iterations}', f'-DFLAGS_STR="{flags_str}"', '-DM0_UART_BAUD_DIV=0',
         '-I', port, '-I', src, '-T', port / 'link.ld', '-Wl,-Map=' + str(fw / 'coremark.map'),
         port / 'crt0.S', port / 'core_portme.c', port / 'ee_printf.c', port / 'libc_min.c',
         *[src / f for f in CORE_SRCS], '-lgcc', '-o', elf], log)
@@ -99,7 +85,25 @@ def main():
     rom_bytes = rom_image(fw / 'coremark.bin', gen / 'm0_boot_image.v')
     size = subprocess.run(['riscv64-unknown-elf-size', elf], capture_output=True, text=True).stdout
     log.write(size)
+    return gen, rom_bytes, flags_str
 
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--iterations', type=int, default=10)
+    ap.add_argument('--config', choices=['single', 'dcls', 'both'], default='both')
+    ap.add_argument('--out')
+    ap.add_argument('--profile', choices=['soc', 'baseline', 'no-ibuf', 'mul1', 'board', 'small', 'balanced', 'performance', 'small16', 'line16', 'line32', 'cache512'], default='soc')
+    a = ap.parse_args()
+    overrides = [] if a.profile == 'soc' else ['+define+PERF_' + a.profile.upper().replace('-', '_')]
+    default_out = ROOT / 'build/perf'
+    out = (ROOT / a.out if a.out else default_out if a.profile == 'soc' else default_out / a.profile).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    log = open(out / 'coremark.log', 'w')
+    src = (out if a.out else default_out) / 'coremark-src'
+    fetch(src, log)
+
+    gen, rom_bytes, flags_str = build_firmware(a.iterations, out, src, log)
     files = [ln for ln in (ROOT / 'dv/soc/files.f').read_text().splitlines()
              if ln.strip() and ln.strip() != 'build/soc/generated/m0_boot_image.v']
     results = {}

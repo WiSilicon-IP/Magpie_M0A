@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 WiSilicon. All rights reserved.
-// Single-beat 32-bit AXI memory endpoint for the M0 I/D adapters.
+// 32-bit aligned INCR reads, single-beat writes for the M0 adapters.
 // IDW：slave 端 AXI ID 寬度（crossbar 的 IDW + master index 位元數）
 module m0_axi_mem #(parameter integer READ_ONLY = 0, parameter integer IDW = 2) (input wire clk,rst_n,
  input wire [IDW-1:0] awid, input wire [31:0] awaddr, input wire awvalid, output wire awready,
  input wire [31:0] wdata, input wire [3:0] wstrb, input wire wlast,wvalid, output wire wready,
  output reg [IDW-1:0] bid, output reg [1:0] bresp, output reg bvalid, input wire bready,
- input wire [IDW-1:0] arid, input wire [31:0] araddr, input wire arvalid, output wire arready,
+ input wire [IDW-1:0] arid, input wire [31:0] araddr, input wire [7:0] arlen, input wire arvalid, output wire arready,
  output reg [IDW-1:0] rid, output wire [31:0] rdata, output wire [1:0] rresp,
  output wire rlast, output reg rvalid, input wire rready);
  reg have_aw,have_w; reg [IDW-1:0] wid; reg [13:0] addr; reg [31:0] data; reg [3:0] strb;
@@ -17,14 +17,21 @@ module m0_axi_mem #(parameter integer READ_ONLY = 0, parameter integer IDW = 2) 
  wire [13:0] wr_addr = have_aw ? addr : awaddr[15:2];
  wire [31:0] wr_data = have_w ? data : wdata;
  wire [3:0] wr_strb = have_w ? strb : wstrb;
+ // Load the first word at AR acceptance, advance only on an R handshake.
+ reg [7:0] left;
+ reg [13:0] next_word;
+ wire read_start = arvalid && arready;
+ wire advance = rvalid && rready && !rlast;
+ wire [13:0] read_addr = read_start ? araddr[15:2] : next_word;
+ always @(posedge clk) if (read_start || advance) next_word <= read_addr + 1'b1;
  generate
   if (READ_ONLY != 0) begin : g_rom
    wire [31:0] read_word;
    reg [31:0] read_data;
-   m0_boot_image image (.word_addr(araddr[15:2]), .word_data(read_word));
+   m0_boot_image image (.word_addr(read_addr), .word_data(read_word));
    always @(posedge clk or negedge rst_n)
     if (!rst_n) read_data <= 0;
-    else if (arvalid && arready) read_data <= read_word;
+    else if (read_start || advance) read_data <= read_word;
    assign rdata = read_data;
   end else begin : g_ram
    // A synchronous read and byte-enabled write infer simple dual-port BRAM.
@@ -32,7 +39,7 @@ module m0_axi_mem #(parameter integer READ_ONLY = 0, parameter integer IDW = 2) 
    reg [31:0] read_data;
    integer lane;
    always @(posedge clk)
-    if (arvalid && arready) read_data <= words[araddr[15:2]];
+    if (read_start || advance) read_data <= words[read_addr];
    assign rdata = rvalid ? read_data : 32'b0;
    always @(posedge clk)
     if (rst_n && wr_fire)
@@ -41,9 +48,9 @@ module m0_axi_mem #(parameter integer READ_ONLY = 0, parameter integer IDW = 2) 
   end
  endgenerate
  assign awready = !have_aw && !bvalid; assign wready = !have_w && !bvalid;
- assign arready = !rvalid; assign rresp=0; assign rlast=1;
+ assign arready = !rvalid; assign rresp=0; assign rlast=(left == 0);
  always @(posedge clk or negedge rst_n) begin
-  if (!rst_n) begin have_aw<=0;have_w<=0;wid<=0;addr<=0;data<=0;strb<=0;bid<=0;bresp<=0;bvalid<=0;rid<=0;rvalid<=0;end
+  if (!rst_n) begin have_aw<=0;have_w<=0;wid<=0;addr<=0;data<=0;strb<=0;bid<=0;bresp<=0;bvalid<=0;rid<=0;rvalid<=0;left<=0;end
   else begin
    if (aw_hs) begin have_aw<=1;wid<=awid;addr<=awaddr[15:2];end
    if (w_hs) begin have_w<=1;data<=wdata;strb<=wstrb;end
@@ -51,8 +58,9 @@ module m0_axi_mem #(parameter integer READ_ONLY = 0, parameter integer IDW = 2) 
     have_aw<=0;have_w<=0;bid<=have_aw ? wid : awid;bresp<=(READ_ONLY != 0) ? 2'b10 : 2'b00;bvalid<=1;
    end
    if (bvalid && bready) bvalid<=0;
-   if (arvalid && arready) begin rid<=arid;rvalid<=1;end
-   if (rvalid && rready) rvalid<=0;
+   if (read_start) begin rid<=arid; rvalid<=1; left<=arlen; end
+   if (advance) left<=left-1'b1;
+   if (rvalid && rready && rlast) rvalid<=0;
   end
  end
 endmodule

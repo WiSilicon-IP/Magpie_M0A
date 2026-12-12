@@ -84,7 +84,7 @@
 //  buffer hit a cross-word instruction fetches two words (fetch_hi_q, same FSM states). The
 //  buffer is invalidated on every non-sequential pc (taken branch, jal/jalr, mret, trap,
 //  interrupt, debug entry/resume) and on stores outside immutable ROM code. Other masters
-//  writing instruction memory are not observed (FENCE.I stays illegal, D4). mepc/dpc keep bit 1;
+//  writing instruction memory are not observed (use ZIFENCEI and explicit synchronization). mepc/dpc keep bit 1;
 //  the instruction-address-misaligned trap is removed. Fetch fault on the second word of a
 //  cross-word instruction: mcause 1, mtval = pc+2. misa = 0x4000_0100 | M<<12 | C<<2.
 //  ZICSR = 0 with M_EXT, C_EXT, or MISALIGN is unsupported: elaboration fails (rv32i_unsupported_config).
@@ -110,7 +110,8 @@ module rv32i #(
   parameter integer DIV_EARLY = 0,
   parameter integer ROM_FAST = 0,
   parameter integer IBUF = 0,
-  parameter integer IBUF_ENTRIES = 8
+  parameter integer IBUF_ENTRIES = 8,
+  parameter integer ZIFENCEI = 0
 ) (
   input  wire        clk,
   input  wire        rst_n,
@@ -167,7 +168,8 @@ module rv32i #(
 `include "rvfi_ports.svh"
 `endif
   , input wire [14:0] irq_fast_i,
-    input wire        irq_nm_i
+    input wire        irq_nm_i,
+    output wire       fence_i_o
 );
   `include "rv32_defs.vh"
 
@@ -259,7 +261,7 @@ module rv32i #(
   wire is_ecall;
   wire is_ebreak;
   wire legal_base;
-  rv32_idu #(.M_EXT(M_EXT)) u_idu (.ir_q(ir_q), .opc(opc), .rd(rd), .f3(f3), .rs1(rs1), .rs2(rs2), .f7(f7), .imm_i(imm_i), .imm_s(imm_s), .imm_b(imm_b), .imm_u(imm_u), .imm_j(imm_j), .is_lui(is_lui), .is_auipc(is_auipc), .is_jal(is_jal), .is_jalr(is_jalr), .is_branch(is_branch), .is_load(is_load), .is_store(is_store), .is_opimm(is_opimm), .is_op(is_op), .is_ecall(is_ecall), .is_ebreak(is_ebreak), .legal_base(legal_base));
+  rv32_idu #(.M_EXT(M_EXT), .ZIFENCEI(ZIFENCEI)) u_idu (.ir_q(ir_q), .opc(opc), .rd(rd), .f3(f3), .rs1(rs1), .rs2(rs2), .f7(f7), .imm_i(imm_i), .imm_s(imm_s), .imm_b(imm_b), .imm_u(imm_u), .imm_j(imm_j), .is_lui(is_lui), .is_auipc(is_auipc), .is_jal(is_jal), .is_jalr(is_jalr), .is_branch(is_branch), .is_load(is_load), .is_store(is_store), .is_opimm(is_opimm), .is_op(is_op), .is_ecall(is_ecall), .is_ebreak(is_ebreak), .legal_base(legal_base));
 
   wire legal;
   // ---------------------------------------------------------------- execute
@@ -505,7 +507,10 @@ module rv32i #(
     end
   endgenerate
 
-  wire early_base = (FETCH_EARLY != 0) && retire_ev && !halt_now && !dcsr_step_q &&
+  // Stores have completed at retirement. Force a fresh fetch after FENCE.I.
+  assign fence_i_o = (ZIFENCEI != 0) && (state_q == S_EXEC) && retire_ev &&
+                     (opc == 7'b0001111) && (f3 == 3'b001);
+  wire early_base = !fence_i_o && (FETCH_EARLY != 0) && retire_ev && !halt_now && !dcsr_step_q &&
                     !irq_maybe && (opc != 7'b1110011);
   // FETCH_EARLY = 1：分支不提前（位址與 arvalid 都不依賴分支比較）；= 2：分支也提前。
   wire early_br = (FETCH_EARLY >= 2);
@@ -518,7 +523,7 @@ module rv32i #(
   wire [31:0] ibuf_ir;
   rv32_ifu #(.C_EXT(C_EXT), .FETCH_EARLY(FETCH_EARLY), .ROM_FAST(ROM_FAST), .IBUF(IBUF),
             .IBUF_ENTRIES(IBUF_ENTRIES))
-    u_ifu (.ibuf_hit(ibuf_hit), .ibuf_ir(ibuf_ir), .early_ar(early_ar), .early_cexec(early_cexec), .early_seq(early_seq), .early_tgt(early_tgt), .tgt_sel(tgt_sel), .pc_imm(pc_imm), .clk(clk), .rst_n(rst_n), .state_q(state_q), .pc_q(pc_q), .ir_q(ir_q), .i_rdata(i_rdata), .i_rresp(i_rresp), .i_rvalid(i_rvalid), .i_arready(i_arready), .is_store(is_store), .zc_flush(zc_flush), .bnd_ev(bnd_ev), .halt_now(halt_now), .dcsr_step_q(dcsr_step_q), .is_jal(is_jal), .is_jalr(is_jalr), .is_branch(is_branch), .br_take(br_take), .in_debug(in_debug), .resume_go(resume_go), .ebreak_dbg(ebreak_dbg), .ex_trap(ex_trap), .bnd_pc(bnd_pc), .pc_plus4(pc_plus4), .ir_c_q(ir_c_q), .fetch_hi_q(fetch_hi_q), .cbuf_hit(cbuf_hit), .ir_raw16_q(ir_raw16_q), .fetch_low(fetch_low), .c_parcel(c_parcel), .c_expanded(c_expanded), .i_araddr(i_araddr), .i_arprot(i_arprot), .i_arvalid(i_arvalid), .i_rready(i_rready));
+    u_ifu (.ibuf_hit(ibuf_hit), .ibuf_ir(ibuf_ir), .early_ar(early_ar), .early_cexec(early_cexec), .early_seq(early_seq), .early_tgt(early_tgt), .tgt_sel(tgt_sel), .pc_imm(pc_imm), .clk(clk), .rst_n(rst_n), .state_q(state_q), .pc_q(pc_q), .ir_q(ir_q), .i_rdata(i_rdata), .i_rresp(i_rresp), .i_rvalid(i_rvalid), .i_arready(i_arready), .is_store(is_store), .zc_flush(zc_flush || fence_i_o), .bnd_ev(bnd_ev), .halt_now(halt_now), .dcsr_step_q(dcsr_step_q), .is_jal(is_jal), .is_jalr(is_jalr), .is_branch(is_branch), .br_take(br_take), .in_debug(in_debug), .resume_go(resume_go), .ebreak_dbg(ebreak_dbg), .ex_trap(ex_trap), .bnd_pc(bnd_pc), .pc_plus4(pc_plus4), .ir_c_q(ir_c_q), .fetch_hi_q(fetch_hi_q), .cbuf_hit(cbuf_hit), .ir_raw16_q(ir_raw16_q), .fetch_low(fetch_low), .c_parcel(c_parcel), .c_expanded(c_expanded), .i_araddr(i_araddr), .i_arprot(i_arprot), .i_arvalid(i_arvalid), .i_rready(i_rready));
 
   // ---------------------------------------------------------------- register file write
   wire dbg_gpr_wr = acc_wr && acc_gpr;
