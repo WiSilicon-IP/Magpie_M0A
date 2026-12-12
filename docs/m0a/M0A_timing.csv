@@ -1,0 +1,11 @@
+profile,corner,ns,MHz,area_um2,sim_CM_per_MHz,projected_CM,fail_ns,fail_slack_ns,startpoint,endpoint,hold_WNS_ps,hold_violations,setup_violations_at_pass,DRC_nets
+tiny,lvt-ff0,0.58,1724.14,14533.97,1.3809,2381,0.57,-0.002168,dm_acc_regno_i[2],dm_acc_rdata_o[30],-9.18,336,0,0
+tiny,lvt-tight,1.0,1000.0,13456.93,1.3809,1381,0.99,-0.009905,g_zicsr.u_csr/mcycle_q_reg[9],g_zicsr.u_csr/mcycle_q_reg[63],21.0,0,0,0
+p4a1,lvt-ff0,0.75,1333.33,24991.09,2.33533,3114,0.74,-0.0032,d_bvalid,i_arvalid,-8.79,559,0,0
+p4a1,lvt-tight,1.18,847.46,25772.29,2.33533,1979,1.17,-0.001547,ir_q_reg[23],i_arvalid,16.12,0,0,0
+p4c1,lvt-ff0,0.7,1428.57,25846.88,2.41848,3455,0.69,-0.00235,ir_q_reg[24],i_arvalid,-9.4,640,0,0
+p4c1,lvt-tight,1.16,862.07,26322.16,2.41848,2085,1.15,-0.000356,ir_q_reg[15],i_arvalid,19.26,0,0,0
+p4d1,lvt-ff0,0.73,1369.86,37207.93,2.5783,3532,0.72,-0.004223,ir_q_reg[23],i_arvalid,-9.19,827,0,1
+p4d1,lvt-tight,1.18,847.46,40237.09,2.5783,2185,1.17,-0.004784,ir_q_reg[22],i_arvalid,20.44,0,0,0
+p5dual,lvt-ff0,0.77,1298.7,50243.94,2.56778,3335,0.76,-0.000882,d_rvalid,i_arvalid,-55.84,1406,0,0
+p5dual,lvt-tight,1.24,806.45,53036.98,2.56778,2071,1.23,-3.2e-05,cpu/ir_q_reg[20],i_arvalid,-56.5,9,0,0

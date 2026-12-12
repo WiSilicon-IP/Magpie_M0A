@@ -1421,6 +1421,16 @@ def m0a_home():
              for src in ('p23_latency', 'p5_latency') for r in read(src)}
     data = {(int(r['read_latency']), int(r['write_latency'])): r for r in read('p6_data')}
 
+    timing = {(r['profile'], r['corner']): r for r in read('M0A_timing')}
+    tiny = next(r for r in read('p1_coremark') if r['profile'] == 'p1small')
+    configs = [
+        ('Tiny', 'tiny', '關閉', tiny),
+        ('Small', 'p4a1', '128 直接映射', p4['p4a1']),
+        ('Balanced', 'p4c1', '128 雙路', p4['p4c1']),
+        ('Performance', 'p4d1', '256 雙路', p4['p4d1']),
+        ('Performance AXI', 'p5dual', '256 雙路 + 1 KiB L1', instr['p5dual', 1]),
+    ]
+
     def ppa(name):
         fast, low = dc[name, 'lvt'], dc[name, 'svt-ssm40']
         return f"{float(fast['cell_um2']):,.0f} | {float(low['total_uW']):.2f}"
@@ -1448,12 +1458,64 @@ Magpie M0A 是非管線化、多週期 RV32IMC 處理器與參考 SoC，可選�
 
 以上是選配建議。RTL 保留原有預設，ASIC 的 `M0_CONFIG=1/2/3` 分別使用關閉、64 筆、256 筆 IBUF。啟用 Compact、雙路與 WRAP 需要另設參數。下游只支援 INCR 時，請保留 `I_WRAP=0`。FPGA 預設使用 FF。
 
+## M0A 效能與最高操作頻率
+
+**Tiny 的 FF 頻率最高，Performance 的本地記憶體推估吞吐量最高。** Balanced 在 FF 的推估吞吐量接近 Performance，單核面積約小三成。高延遲 AXI 的比較見下方 P5 延遲掃描。
+
+### CPU 組態與 CoreMark
+
+| 組態 | 測試代號 | IBUF 與 L1 | 10 次迭代 cycles | CPI | CoreMark/MHz |
+|---|---|---|---:|---:|---:|"""]
+    for label, key, memory, sim in configs:
+        cycles = int(sim['cycles'])
+        lines.append(f"| {label} | `{key}` | {memory} | {cycles:,} | {cycles/int(sim['instret']):.3f} | {metric(sim, 4)} |")
+    lines.append("""
+Tiny 對應原有 `M0_CONFIG=1` 的無 IBUF 單核，週期與 [P1 Small](docs/m0a/p1_coremark.csv) 一致。其餘四組使用 Compact IBUF 與寫入抑制。前四組採本地 ROM，Performance AXI 採首筆延遲 1 拍、WRAP8 回填。CoreMark 使用 GCC 16.1.0、2K、10 次迭代，僅供 RTL 模擬比較，未達官方 10 秒規則。
+
+### TSMC 28 nm LVT 高速合成
+
+**Fmax 為 DC setup 估值，所有 FF 組態仍有 hold 違規。** 推估 CoreMark 取模擬 CoreMark/MHz 乘以對應角落的頻率。前四組面積包含單核、GPR 及啟用的 L0。Performance AXI 另含取指橋、L1 控制與 1 KiB 雙埠 SRAM。全表均未包含 DCLS、SoC 互連或後端記憶體。
+""")
+    for corner, desc in [('lvt-ff0', 'FF 快角 · 0.99 V、0 °C'), ('lvt-tight', 'SS 慢角 · 0.81 V、125 °C')]:
+        lines.extend([f'#### {desc}', '',
+                      '| 組態 | 最短週期 ns | Fmax MHz | 面積 µm² | 推估 CoreMark | Hold WNS ps | Hold 違規數 |',
+                      '|---|---:|---:|---:|---:|---:|---:|'])
+        for label, key, _, sim in configs:
+            r = timing[key, corner]
+            period = float(r['ns'])
+            cm = 1e7 / int(sim['cycles'])
+            if abs(cm - float(r['sim_CM_per_MHz'])) > 0.00005 or round(cm * 1000 / period) != int(r['projected_CM']):
+                raise ValueError(f'CoreMark mismatch for {key} {corner}')
+            lines.append(f"| {label} | {period:.2f} | {1000/period:,.1f} | {float(r['area_um2']):,.0f} | "
+                         f"{int(r['projected_CM']):,} | {float(r['hold_WNS_ps']):+.2f} | {int(r['hold_violations']):,} |")
+        lines.append('')
+    lines.append("""FF 與 SS 分別以 0.55 ns、1.00 ns 重新合成，再以 0.01 ns 步進搜尋各自網表通過 setup 的最短週期。時脈不確定度 50 ps，輸入與輸出延遲各為週期的 30%。僅執行 DC，未做 CTS 或 APR。下方 P4、P5 的 LVT 面積與 666.67 MHz 來自較寬鬆的 1.50 ns 合成，請分開比較。
+
+### Critical path 與時序限制
+
+各列在通過 setup 的週期再縮短 0.01 ns，列出首次違規的路徑及 slack。表中的 hold 數據則取自上方通過 setup 的週期。
+
+| 組態 | FF 起點 → 終點 | FF slack ps | SS 起點 → 終點 | SS slack ps |
+|---|---|---:|---|---:|""")
+    for label, key, _, _ in configs:
+        cells = [label]
+        for corner in ('lvt-ff0', 'lvt-tight'):
+            r = timing[key, corner]
+            cells.extend([f"`{r['startpoint']}` → `{r['endpoint']}`", f"{1000*float(r['fail_slack_ns']):.3f}"])
+        lines.append('| ' + ' | '.join(cells) + ' |')
+    lines.append("""
+- **Tiny** 的 FF 路徑經過除錯暫存器讀取，SS 受 64 位元計數器影響。
+- **啟用 IBUF 的四組**皆受 `i_arvalid` 影響。主要路徑經過分支比較與 IBUF 查詢，或從資料讀寫回應進入取指控制。Performance 的 FF 網表另有 1 筆最大電容違規。
+- **Performance AXI** 在兩個角落的最差 hold 路徑皆從回填基址暫存器到 SRAM 寫入位址。降低時脈頻率無法消除這類短路徑問題。
+
+[高速合成與面積 CSV](docs/m0a/M0A_timing.csv) · [各類路徑與 hold CSV](docs/m0a/M0A_paths.csv) · [關鍵路徑各段延遲 CSV](docs/m0a/M0A_path_stages.csv)
+
 ## P4 · Compact IBUF 與寫入抑制
 
 各組使用 33-bit 指令資料與 latch 儲存，開啟 `IBUF_SUPPRESS`。表中 DC 邊界為單核 CPU，包含 GPR 與 L0。[完整開關對照](docs/m0a/p4_coremark.csv)
 
 | L0 架構 | CoreMark/MHz | LVT 面積 µm² | SVT 功耗 µW |
-|---|---:|---:|---:|"""]
+|---|---:|---:|---:|""")
     for key, label in [('a','128 直接映射'), ('c','128 雙路'), ('e','128 + Victim 8'),
                        ('b','256 直接映射'), ('d','256 雙路'), ('f','256 + Victim 8')]:
         name = 'p4' + key + '1'
@@ -1524,7 +1586,7 @@ Magpie M0A 是非管線化、多週期 RV32IMC 處理器與參考 SoC，可選�
 | 108 組 P2/P3 回歸 | PASS，與原始 CSV 完全一致 |
 | 3 種 SRAM 原廠模型 | PASS，同步讀寫、資料保持與 DCLS 程式修改 |
 | SoC、IRQ、DCLS、FuseSoC lint | PASS |
-| 36 組 DC 合成 | PASS，QoR 違規網路數皆為零 |
+| 原 P4、P5 的 36 組 DC 合成 | QoR 違規網路數皆為零，高速合成另見上方 FF 與 SS 表 |
 
 CoreMark 採 GCC 16.1.0、2K 工作負載、10 次迭代。數字用於 RTL 模擬比較，未達官方 10 秒規則。共用 I-Cache 尚未增加 ECC 或逐位故障注入，舊版功能安全證據只適用於 M0。
 

@@ -18,6 +18,66 @@ Magpie M0A 是非管線化、多週期 RV32IMC 處理器與參考 SoC，可選�
 
 以上是選配建議。RTL 保留原有預設，ASIC 的 `M0_CONFIG=1/2/3` 分別使用關閉、64 筆、256 筆 IBUF。啟用 Compact、雙路與 WRAP 需要另設參數。下游只支援 INCR 時，請保留 `I_WRAP=0`。FPGA 預設使用 FF。
 
+## M0A 效能與最高操作頻率
+
+**Tiny 的 FF 頻率最高，Performance 的本地記憶體推估吞吐量最高。** Balanced 在 FF 的推估吞吐量接近 Performance，單核面積約小三成。高延遲 AXI 的比較見下方 P5 延遲掃描。
+
+### CPU 組態與 CoreMark
+
+| 組態 | 測試代號 | IBUF 與 L1 | 10 次迭代 cycles | CPI | CoreMark/MHz |
+|---|---|---|---:|---:|---:|
+| Tiny | `tiny` | 關閉 | 7,241,765 | 2.660 | 1.3809 |
+| Small | `p4a1` | 128 直接映射 | 4,282,043 | 1.573 | 2.3353 |
+| Balanced | `p4c1` | 128 雙路 | 4,134,833 | 1.519 | 2.4185 |
+| Performance | `p4d1` | 256 雙路 | 3,878,522 | 1.425 | 2.5783 |
+| Performance AXI | `p5dual` | 256 雙路 + 1 KiB L1 | 3,894,410 | 1.431 | 2.5678 |
+
+Tiny 對應原有 `M0_CONFIG=1` 的無 IBUF 單核，週期與 [P1 Small](docs/m0a/p1_coremark.csv) 一致。其餘四組使用 Compact IBUF 與寫入抑制。前四組採本地 ROM，Performance AXI 採首筆延遲 1 拍、WRAP8 回填。CoreMark 使用 GCC 16.1.0、2K、10 次迭代，僅供 RTL 模擬比較，未達官方 10 秒規則。
+
+### TSMC 28 nm LVT 高速合成
+
+**Fmax 為 DC setup 估值，所有 FF 組態仍有 hold 違規。** 推估 CoreMark 取模擬 CoreMark/MHz 乘以對應角落的頻率。前四組面積包含單核、GPR 及啟用的 L0。Performance AXI 另含取指橋、L1 控制與 1 KiB 雙埠 SRAM。全表均未包含 DCLS、SoC 互連或後端記憶體。
+
+#### FF 快角 · 0.99 V、0 °C
+
+| 組態 | 最短週期 ns | Fmax MHz | 面積 µm² | 推估 CoreMark | Hold WNS ps | Hold 違規數 |
+|---|---:|---:|---:|---:|---:|---:|
+| Tiny | 0.58 | 1,724.1 | 14,534 | 2,381 | -9.18 | 336 |
+| Small | 0.75 | 1,333.3 | 24,991 | 3,114 | -8.79 | 559 |
+| Balanced | 0.70 | 1,428.6 | 25,847 | 3,455 | -9.40 | 640 |
+| Performance | 0.73 | 1,369.9 | 37,208 | 3,532 | -9.19 | 827 |
+| Performance AXI | 0.77 | 1,298.7 | 50,244 | 3,335 | -55.84 | 1,406 |
+
+#### SS 慢角 · 0.81 V、125 °C
+
+| 組態 | 最短週期 ns | Fmax MHz | 面積 µm² | 推估 CoreMark | Hold WNS ps | Hold 違規數 |
+|---|---:|---:|---:|---:|---:|---:|
+| Tiny | 1.00 | 1,000.0 | 13,457 | 1,381 | +21.00 | 0 |
+| Small | 1.18 | 847.5 | 25,772 | 1,979 | +16.12 | 0 |
+| Balanced | 1.16 | 862.1 | 26,322 | 2,085 | +19.26 | 0 |
+| Performance | 1.18 | 847.5 | 40,237 | 2,185 | +20.44 | 0 |
+| Performance AXI | 1.24 | 806.5 | 53,037 | 2,071 | -56.50 | 9 |
+
+FF 與 SS 分別以 0.55 ns、1.00 ns 重新合成，再以 0.01 ns 步進搜尋各自網表通過 setup 的最短週期。時脈不確定度 50 ps，輸入與輸出延遲各為週期的 30%。僅執行 DC，未做 CTS 或 APR。下方 P4、P5 的 LVT 面積與 666.67 MHz 來自較寬鬆的 1.50 ns 合成，請分開比較。
+
+### Critical path 與時序限制
+
+各列在通過 setup 的週期再縮短 0.01 ns，列出首次違規的路徑及 slack。表中的 hold 數據則取自上方通過 setup 的週期。
+
+| 組態 | FF 起點 → 終點 | FF slack ps | SS 起點 → 終點 | SS slack ps |
+|---|---|---:|---|---:|
+| Tiny | `dm_acc_regno_i[2]` → `dm_acc_rdata_o[30]` | -2.168 | `g_zicsr.u_csr/mcycle_q_reg[9]` → `g_zicsr.u_csr/mcycle_q_reg[63]` | -9.905 |
+| Small | `d_bvalid` → `i_arvalid` | -3.200 | `ir_q_reg[23]` → `i_arvalid` | -1.547 |
+| Balanced | `ir_q_reg[24]` → `i_arvalid` | -2.350 | `ir_q_reg[15]` → `i_arvalid` | -0.356 |
+| Performance | `ir_q_reg[23]` → `i_arvalid` | -4.223 | `ir_q_reg[22]` → `i_arvalid` | -4.784 |
+| Performance AXI | `d_rvalid` → `i_arvalid` | -0.882 | `cpu/ir_q_reg[20]` → `i_arvalid` | -0.032 |
+
+- **Tiny** 的 FF 路徑經過除錯暫存器讀取，SS 受 64 位元計數器影響。
+- **啟用 IBUF 的四組**皆受 `i_arvalid` 影響。主要路徑經過分支比較與 IBUF 查詢，或從資料讀寫回應進入取指控制。Performance 的 FF 網表另有 1 筆最大電容違規。
+- **Performance AXI** 在兩個角落的最差 hold 路徑皆從回填基址暫存器到 SRAM 寫入位址。降低時脈頻率無法消除這類短路徑問題。
+
+[高速合成與面積 CSV](docs/m0a/M0A_timing.csv) · [各類路徑與 hold CSV](docs/m0a/M0A_paths.csv) · [關鍵路徑各段延遲 CSV](docs/m0a/M0A_path_stages.csv)
+
 ## P4 · Compact IBUF 與寫入抑制
 
 各組使用 33-bit 指令資料與 latch 儲存，開啟 `IBUF_SUPPRESS`。表中 DC 邊界為單核 CPU，包含 GPR 與 L0。[完整開關對照](docs/m0a/p4_coremark.csv)
@@ -105,7 +165,7 @@ Magpie M0A 是非管線化、多週期 RV32IMC 處理器與參考 SoC，可選�
 | 108 組 P2/P3 回歸 | PASS，與原始 CSV 完全一致 |
 | 3 種 SRAM 原廠模型 | PASS，同步讀寫、資料保持與 DCLS 程式修改 |
 | SoC、IRQ、DCLS、FuseSoC lint | PASS |
-| 36 組 DC 合成 | PASS，QoR 違規網路數皆為零 |
+| 原 P4、P5 的 36 組 DC 合成 | QoR 違規網路數皆為零，高速合成另見上方 FF 與 SS 表 |
 
 CoreMark 採 GCC 16.1.0、2K 工作負載、10 次迭代。數字用於 RTL 模擬比較，未達官方 10 秒規則。共用 I-Cache 尚未增加 ECC 或逐位故障注入，舊版功能安全證據只適用於 M0。
 
