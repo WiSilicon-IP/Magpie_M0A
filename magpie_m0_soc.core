@@ -29,7 +29,7 @@ parameters:
   I_LINES: {datatype: int, paramtype: vlogparam}
   I_EARLY_RESTART: {datatype: int, paramtype: vlogparam}
   I_CACHE_SRAM: {datatype: int, paramtype: vlogparam}
-  M0_CONFIG: {datatype: int, paramtype: vlogparam}
+  M0_CONFIG: {datatype: int, paramtype: vlogparam, description: "0 compatible, 1 legacy Small, 2 Balanced, 3 Performance, 4 Tiny (no IBUF)"}
   FPGA_TIMING: {datatype: int, paramtype: vlogparam}
   FPGA_I2C: {datatype: int, paramtype: vlogparam}
   FETCH_EARLY: {datatype: int, paramtype: vlogparam}

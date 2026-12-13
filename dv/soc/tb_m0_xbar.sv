@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 WiSilicon. All rights reserved.
 // Two AXI read masters contend for a single SRAM window.
-module tb_m0_xbar(input logic clk, reset_n, output logic done = 0);
+module tb_m0_xbar #(parameter integer PARITY=0)(input logic clk, reset_n, output logic done = 0);
   localparam logic [31:0] I_ADDR = 32'h80000100, D_ADDR = 32'h80000040;
   logic [1:0] arvalid = 0;
   wire [1:0] arready, rid, rvalid, rlast;
@@ -17,7 +17,7 @@ module tb_m0_xbar(input logic clk, reset_n, output logic done = 0);
   int requests = 0, stalled = 0, simultaneous = 0;
   wire mem_arready = allow_mem && !mem_rvalid;
 
-  axi_xbar #(.NM(2), .NS(1), .IDW(1), .MAXO(1),
+  axi_xbar #(.PARITY(PARITY), .NM(2), .NS(1), .IDW(1), .MAXO(1),
              .S_BASE(32'h80000000), .S_MASK(32'hffff0000)) dut (
     .clk(clk), .rst_n(reset_n),
     .s_axi_awid('0), .s_axi_awaddr('0), .s_axi_awlen('0), .s_axi_awsize('0),

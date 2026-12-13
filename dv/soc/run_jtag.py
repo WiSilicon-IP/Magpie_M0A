@@ -21,7 +21,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / 'build' / 'soc_jtag'
+MODE = os.environ.get('M0A_COV')
+OUT = ROOT / 'build' / ({'metrics': 'metrics_jtag', 'metrics_dcls': 'metrics_jtag_dcls'}.get(MODE, 'soc_jtag'))
 IDCODE = 0x10A98AD3
 WALL = 240
 
@@ -148,8 +149,14 @@ def main():
         files = [ln for ln in (ROOT / 'dv/soc/files.f').read_text().splitlines()
                  if ln.strip() and ln.strip() != 'build/soc/generated/m0_boot_image.v']
         (OUT / 'files.f').write_text('\n'.join(files + [str(gen / 'm0_boot_image.v')]) + '\n')
+        flags = ['--coverage-line'] if MODE in ('1', 'metrics', 'metrics_dcls') else []
+        if MODE in ('metrics', 'metrics_dcls'):
+            flags += ['--coverage-branch', '--coverage-toggle', '--coverage-user',
+                      'dv/cov/cpu_bins.sv', 'dv/cov/axi_bins.sv']
+        if MODE == 'metrics_dcls':
+            flags.append('-DM0_DCLS')
         with open(OUT / 'build.log', 'w') as log:
-            r = subprocess.run(['verilator', '--cc', '--exe', '--build', '-O2', '-Wall', '-Wno-fatal', '--top-module', 'tb_m0_jtag',
+            r = subprocess.run(['verilator', *flags, '--cc', '--exe', '--build', '-O2', '-Wall', '-Wno-fatal', '--top-module', 'tb_m0_jtag',
                                 '--Mdir', OUT / 'obj', '-j', '4', '-Idv/soc', 'dv/soc/lint_waiver.vlt', '-f', OUT / 'files.f',
                                 'dv/soc/tb_m0_jtag.sv', 'dv/soc/jtag_main.cpp', '-o', 'Vtb_m0_jtag'],
                                cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, timeout=1800)
@@ -165,7 +172,34 @@ def main():
         if not m:
             raise RuntimeError('simulator did not open the remote_bitbang port')
         cfg = OUT / 'openocd.cfg'
-        cfg.write_text(OCD_TCL.format(port=int(m.group(1)), idcode=IDCODE))
+        script = OCD_TCL
+        if MODE == 'metrics_dcls':
+            script = script.replace('V rom0', """reg s3 0xffffffff
+V s3_ones [A 0x1013]
+reg s3 0
+V s3_zero [A 0x1013]
+write_memory 0x8000fff0 32 0xffffffff
+V ram_ones [read_memory 0x8000fff0 32 1]
+write_memory 0x8000fff0 32 0
+V ram_zero [read_memory 0x8000fff0 32 1]
+# Unmapped system-bus read and write must set sberror=2.
+riscv dmi_write 0x38 0x147000
+riscv dmi_write 0x39 0xfffffffc
+V sba_bad_read [riscv dmi_read 0x38]
+riscv dmi_write 0x38 0x47000
+riscv dmi_write 0x3c 0xffffffff
+V sba_bad_write [riscv dmi_read 0x38]
+riscv dmi_write 0x38 0x47000
+riscv dmi_write 0x39 0
+riscv dmi_write 0x05 0xffffffff
+V data1 [riscv dmi_read 0x05]
+riscv dmi_write 0x05 0
+riscv dmi_write 0x17 0x22ffff
+V bad_reg [riscv dmi_read 0x16]
+riscv dmi_write 0x16 0x700
+V recovered [riscv dmi_read 0x16]
+V rom0""")
+        cfg.write_text(script.format(port=int(m.group(1)), idcode=IDCODE))
         with open(ocd_log, 'w') as f:
             ocd = subprocess.Popen(['timeout', str(WALL), 'openocd', '-d2', '-f', str(cfg)],
                                    stdout=f, stderr=subprocess.STDOUT, cwd=OUT, env=env)
@@ -200,6 +234,16 @@ def main():
         chk('abstractcs.cmderr == 0', g('abstractcs') >= 0 and ((g('abstractcs') >> 8) & 7) == 0, hx('abstractcs'))
         chk('SBA read Boot ROM word 0', g('rom0') == rom0, f"{hx('rom0')} (expect {rom0:#x})")
         chk('SBA read SRAM known word', g('known') == 0xDEADBEEF, hx('known'))
+        if MODE == 'metrics_dcls':
+            for key in ('sba_bad_read', 'sba_bad_write'):
+                chk(key, (g(key) & 0x7000) == 0x2000, hx(key))
+            chk('data1 readback', g('data1') == 0xffffffff, hx('data1'))
+            chk('invalid register', (g('bad_reg') & 0x700) == 0x200, hx('bad_reg'))
+            chk('cmderr cleared', (g('recovered') & 0x700) == 0, hx('recovered'))
+            for key in ('s3', 'ram'):
+                chk(key + ' all ones', g(key + '_ones') == 0xffffffff, hx(key + '_ones'))
+                chk(key + ' all zero', g(key + '_zero') == 0, hx(key + '_zero'))
+            chk('DCLS remained in sync', 'DCLS mismatch' not in sim_t and sim.returncode == 0, str(sim.returncode))
         chk('SBA write/read APB GPIO OUT', g('gpio_out') == 0x5A, hx('gpio_out'))
         chk('SBA write go_flag', g('go_flag') == 0x600DCAFE, hx('go_flag'))
         chk('resume: dmstatus.allresumeack', g('dmstatus_run') >= 0 and (g('dmstatus_run') >> 17) & 1, hx('dmstatus_run'))

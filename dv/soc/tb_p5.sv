@@ -57,6 +57,11 @@ module p5_check #(parameter integer BYTES=32) (input bit clk, output bit done);
     repeat(3) tick();
     rst_n = 1;
     i_rready = 1;
+    // W before AW. Change the bus data after acceptance to check retention.
+    wdata=32'h1234abcd; wvalid=1; tick(); wvalid=0; wdata=0;
+    repeat(3) tick(); assert(!wready && awready && !bvalid);
+    awaddr=A; awvalid=1; tick(); awvalid=0; assert(bvalid && bword==0); tick();
+    get_word(A,32'h1234abcd,1); repeat(N) tick(); flush_i=1; tick(); flush_i=0;
     for (int i=0;i<3*N;i++) patch(A+4*i,i,i%2 != 0);
     // Change another address mid-refill, preserving all words.
     i_rready = 0;

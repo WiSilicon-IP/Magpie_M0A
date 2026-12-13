@@ -1,0 +1,18 @@
+- test: m0a_random
+  description: M0A RV32IMC integer and control flow
+  iterations: 1
+  gen_test: riscv_instr_base_test
+  gen_opts: >
+    --instr_cnt=2000
+    --num_of_sub_program=0
+    --no_fence=1
+    --no_data_page=0
+    --no_csr_instr=1
+    --enable_interrupt=0
+    --no_ebreak=1
+    --illegal_instr_ratio=0
+    --enable_unaligned_load_store=0
+    --enable_misaligned_instr=0
+    --bare_program_mode=0
+    --boot_mode=m
+  rtl_test: core_base_test

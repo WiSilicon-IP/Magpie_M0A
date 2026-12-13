@@ -9,6 +9,9 @@
 //   TOHOST value= cycle=。OpenOCD 斷線（曾連線過）或逾時後結束，印 "RESULT done|timeout cycles=N"。
 // plusargs：+port=<n> +wall=<sec>
 #include "Vtb_m0_jtag.h"
+#if VM_COVERAGE
+#include "verilated_cov.h"
+#endif
 #include "verilated.h"
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -119,6 +122,9 @@ int main(int argc, char **argv) {
     if (cs >= 0) close(cs);
     close(ls);
     top->final();
+#if VM_COVERAGE
+    Verilated::threadContextp()->coveragep()->write("coverage.dat");
+#endif
     delete top;
     return 0;
 }

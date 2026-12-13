@@ -57,6 +57,19 @@ module ibuf_check #(parameter integer N = 64, parameter integer LATCH = 0) (inpu
     @(negedge clk);
     flush = 0;
     check(0, 0);
+    @(negedge clk);
+    // Exercise high tag bits and verify that the old aliases disappear.
+    for (int i=0; i<N; i++) begin
+      int upper;
+      upper = 'h10000 - 2*N + 2*i;
+      if (upper=='hfffe) upper -= 2*N;
+      fill(upper, 'hfffff013);
+      check(upper, 1, 'hfffff013);
+      check(2*i, 0);
+      fill(2*i, 'h13);
+      check(upper, 0);
+      check(2*i, 1, 'h13);
+    end
     done = 1;
   end
 endmodule
@@ -75,5 +88,5 @@ module tb_ibuf;
     $display("PASS IBUF FF 8/64/128 and latch 64/256 indices, conflicts, ROM boundary and invalidation");
     $finish;
   end
-  initial #5000 $fatal(1, "IBUF timeout");
+  initial #15000 $fatal(1, "IBUF timeout");
 endmodule

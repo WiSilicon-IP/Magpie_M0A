@@ -17,7 +17,9 @@ Magpie M0A 是非管線化、多週期 RV32IMC 處理器與參考 SoC，可選�
 | Balanced | Compact 128，雙路 | 選配 | 平衡面積與執行效率 |
 | Performance | Compact 256，雙路 | 1 KiB 雙路，WRAP8 | 高延遲 AXI |
 
-以上是選配建議。RTL 保留原有預設，ASIC 的 `M0_CONFIG=1/2/3` 分別使用關閉、64 筆、256 筆 IBUF。啟用 Compact、雙路與 WRAP 需要另設參數。下游只支援 INCR 時，請保留 `I_WRAP=0`。FPGA 預設使用 FF。
+**Tiny** 可直接設定 `magpie_m0_top #(.M0_CONFIG(4))`，FuseSoC 使用 `--M0_CONFIG=4`。預設關閉 IBUF 和 AXI Burst，乘法 2 拍，`FETCH_EARLY=1`。ASIC 採 latch 暫存器檔，`FPGA_TIMING=1` 採 FF。使用 `make perf-coremark PROFILE=tiny` 可測試單核與 DCLS。
+
+**相容性**　Tiny 沿用原有 `M0_CONFIG=1` 的硬體設定。編號 0–3 保持不變，0 為相容模式，1/2/3 的 ASIC 預設 IBUF 分別為關閉、64 筆、256 筆。表中的 Small 是 [P4A1](docs/m0a/p456.md) 選配，設定 `M0_CONFIG=3, IBUF_ENTRIES=128, IBUF_COMPACT=1, IBUF_SUPPRESS=1`。雙路與 WRAP 也需另外啟用。
 
 ## M0A 效能與最高操作頻率
 
@@ -228,6 +230,53 @@ Performance 在第 11 拍離開迴圈，測試平台將 ARREADY 拉低兩拍。C
 讀寫同時增加相同延遲時，Load 佔額外等待的 **77.2%**。P6 目前完成延遲量測，尚未加入 DTCM、D-Cache 或 Store Buffer。
 
 ## M0A 驗證結果
+
+### RISCV-DV 與 Spike 差分驗證
+
+執行 `make dv-random`，以相同 ELF 逐筆比對 Spike 與 Tiny、Small、Balanced、Performance 的 RVFI 退休紀錄。使用 `make dv-random-cov DV_RUNS=4` 產生獨立的單核 RTL coverage 報告。工具版本、重跑方式與測試範圍見 [RISCV-DV 驗證說明](dv/riscvdv/README.md)。
+
+執行 `make dv-nightly` 預設跑 100 個 seed。基礎回歸與 `make dv-priv DV_RUNS=100` 擴充回歸均使用 seeds 12345–12444，四組態各 **400/400 PASS**。兩輪都使用相同的 100 份 RISCV-DV 組語，啟用請求端隨機等待。
+
+擴充回歸涵蓋六種 CSR 操作、ECALL、EBREAK、非法指令、機器軟體中斷及 MRET。Spike 與 RTL 共比對 495,644 筆 RVFI 紀錄，含 494,444 筆退休指令及 1,200 筆同步例外。4,800 次未對齊存取中有 3,600 次跨越 32 位元字邊界。另以 Tiny 啟用 RNMI，獨立驗證搶占、MNRET 及重試，該項只跑 RTL。
+
+| Coverage | 既有 DV | 加入基礎回歸 | 加入擴充回歸（原測點） | 擴充回歸含 RVFI |
+|---|---:|---:|---:|---:|
+| Line（含四態補測） | 2,090/2,090 | 2,090/2,090 | 2,090/2,090 (100%) | 2,167/2,167 (100%) |
+| Branch | 1,631/1,669 | 1,631/1,669 | 1,631/1,669 (97.72%) | 1,721/1,769 (97.29%) |
+| Toggle | 59,601/65,960 | 59,648/65,960 | 59,692/65,960 (90.50%) | 62,450/72,008 (86.73%) |
+| Functional（既有 bins） | 89/89 | 89/89 | 89/89 | 89/89 |
+
+相較於基礎回歸，擴充測試再命中 44 個原設計切換測點，其中 LSU 36 個、CPU 頂層 8 個。RVFI 觀測電路另增加 6,048 個切換測點。詳見[重跑與驗證範圍](dv/riscvdv/README.md#privileged-and-unaligned-regression)。
+
+### AXI Burst 與 SoC 壓力測試
+
+`make dv-stress DV_SEED=12345 DV_RUNS=100` 執行取指與橋接器兩組隨機測試，各 100 個 seed，另有五項定向測試，合計 **205/205 PASS**。取指測試跑了 38,400 次初始回填，含 25,600 次錯誤後重試。橋接器測試涵蓋 FIXED、INCR、WRAP、等待與錯誤回應。測試以元件為單位，取指同時只允許一筆未完成的回填。
+
+| 合併後 Coverage | 原設計測點 | 含計時器安全邏輯與 RVFI |
+|---|---:|---:|
+| Line（含四態補測） | 2,090/2,090 (100%) | 2,211/2,211 (100%) |
+| Branch | 1,665/1,669 (99.76%) | 1,766/1,780 (99.21%) |
+| Toggle | 59,793/65,960 (90.65%) | 62,571/72,062 (86.83%) |
+| Functional（既有 bins） | 89/89 | 89/89 |
+
+本輪與既有 41 項測試及前次特權指令回歸資料合併。原設計的 38 個分支缺口已補上 34 個，另新增 101 個切換方向命中。原設計 Toggle 距 95% 尚差 2,869 個測點。詳見[測試方法、剩餘分支與覆蓋率統計](dv/cov/README.md#seeded-axi-and-soc-regression)。
+
+### P9 切換覆蓋率與 SAT 可達性分析
+
+`make dv-fields` 六項測試均通過。新增 I2C 雙控制器讀寫與時鐘延展、IFU victim buffer 衝突與 ROM／SRAM 邊界測試，透過 JTAG 驗證 ROM 寫入錯誤及 I2C NACK 中斷。合併時沿用同一批 100 seeds 的 RISCV-DV／Spike 結果與壓力測試。
+
+| 合併後 Coverage | 原設計測點 | 含 RVFI 與選配 IP 測點 |
+|---|---:|---:|
+| Line（含四態補測） | 2,090/2,090 (100%) | 2,252/2,252 (100%) |
+| Branch | 1,665/1,669 (99.76%) | 1,802/1,817 (99.17%) |
+| Toggle | 60,898/65,960 (92.33%) | 63,943/72,658 (88.01%) |
+| Functional（既有 bins） | 89/89 | 89/89 |
+
+原設計較 P8 新增 **185 個實測切換方向**，其中 I2C 增加 94 個、IFU 增加 63 個、SoC Top 增加 28 個。原有命中全部保留，Toggle 由 92.05% 提升至 **92.33%**。含選配 IP 的統計增加 54 個測點，跨版本比較採原設計固定分母。
+
+`make dv-formal` 通過 37 項 SAT 檢查，另重現 2 項預期反例。定向測試後待分類的 1,269 個方向中，336 個符合指定組態的固定位元證明，76 個依賴位址路由假設，857 個待分析。原始分母保留所有方向，距 95% 尚差 1,764 個實測命中。詳見[測試結果與位址證明範圍](dv/cov/README.md#p9-i2c-ifu-and-soc-address-coverage)。
+
+### 其他回歸測試
 
 | 項目 | 結果 |
 |---|---|

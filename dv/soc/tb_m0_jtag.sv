@@ -23,6 +23,9 @@ module tb_m0_jtag (
     .dcls_err_o(), .dcls_st_ok_o(), .dcls_selftest_i(1'b0), .dcls_err_clr_i(1'b0), .dcls_fi_i(1'b0),
     .tck_i(tck), .tms_i(tms), .tdi_i(tdi), .tdo_o(tdo), .nmi_i(1'b0)
   );
+`ifdef M0_DCLS
+  always @(posedge clk) if (dut.rst_n && dut.dcls_err_o) $fatal(1, "DCLS mismatch");
+`endif
   assign tohost_we   = dut.sram.wr_fire &&
                        dut.sram.wr_addr == 14'h3fff && dut.sram.wr_strb == 4'hf;
   assign tohost_data = dut.sram.wr_data;

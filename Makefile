@@ -40,6 +40,18 @@ fpga-trial:
 soc-irq:
 	@$(call run_dv,$(PY) dv/soc/run_trial.py --irq && $(PY) dv/soc/run_trial.py --irq --dcls)
 # JTAG 除錯 smoke：Verilator remote_bitbang + OpenOCD 0.12（halt、讀寫暫存器、SBA、resume、ndmreset）
+.PHONY: dv-reach
+dv-reach: dv-metrics
+	@$(call run_dv,$(PY) dv/cov/reach.py $(if $(TOGGLE_BASELINE),--baseline "$(TOGGLE_BASELINE)"))
+
+.PHONY: dv-metrics
+dv-metrics:
+	@$(call run_dv,$(PY) dv/cov/line.py --metrics)
+
+.PHONY: dv-line
+dv-line:
+	@$(call run_dv,$(PY) dv/cov/line.py)
+
 soc-jtag:
 	@$(call run_dv,$(PY) dv/soc/run_jtag.py)
 # DCLS（雙核 lockstep）SoC：無故障基準、比較器自測、定向與隨機 SEU 故障注入、FPGA ROM（GPIO 觸發自測與注入）
@@ -239,3 +251,27 @@ fetch-timing:
 	  soc/rtl/m0_axi_ifetch.v dv/cpu/tb_m0a_fetch.sv && \
 	  build/m0a_fetch/Vtb_m0a_fetch >build/m0a_fetch/samples.log && \
 	  $(PY) docs/refresh_fetch.py build/m0a_fetch/samples.log)
+
+# M0A RV32IMC differential tests
+RISCV_DV_ROOT ?= $(HOME)/project/tools/src/riscv-dv
+DV_SEED ?= 12345
+DV_PROFILES ?= tiny,small,balanced,performance
+DV_RUNS ?=
+DV_JOBS ?= 4
+DV_STALLS ?= 1
+export RISCV_DV_ROOT DV_SEED DV_PROFILES DV_RUNS DV_JOBS DV_STALLS DV_REPLAY
+.PHONY: dv-riscvdv dv-spike dv-random dv-random-cov dv-nightly dv-priv
+dv-riscvdv dv-spike dv-random dv-random-cov dv-nightly dv-priv:
+	@$(call run_dv,$(PY) dv/riscvdv/run.py $@)
+
+.PHONY: dv-stress
+dv-stress:
+	@$(call run_dv,$(PY) dv/cov/line.py --stress)
+
+.PHONY: dv-fields
+dv-fields: rom
+	@$(call run_dv,$(PY) dv/cov/fields.py)
+
+.PHONY: dv-formal
+dv-formal:
+	@$(call run_dv,$(PY) dv/cov/formal.py $(if $(P6_REMAINING),--remaining "$(P6_REMAINING)"))

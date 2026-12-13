@@ -1559,7 +1559,9 @@ Magpie M0A 是非管線化、多週期 RV32IMC 處理器與參考 SoC，可選�
 | Balanced | Compact 128，雙路 | 選配 | 平衡面積與執行效率 |
 | Performance | Compact 256，雙路 | 1 KiB 雙路，WRAP8 | 高延遲 AXI |
 
-以上是選配建議。RTL 保留原有預設，ASIC 的 `M0_CONFIG=1/2/3` 分別使用關閉、64 筆、256 筆 IBUF。啟用 Compact、雙路與 WRAP 需要另設參數。下游只支援 INCR 時，請保留 `I_WRAP=0`。FPGA 預設使用 FF。
+**Tiny** 可直接設定 `magpie_m0_top #(.M0_CONFIG(4))`，FuseSoC 使用 `--M0_CONFIG=4`。預設關閉 IBUF 和 AXI Burst，乘法 2 拍，`FETCH_EARLY=1`。ASIC 採 latch 暫存器檔，`FPGA_TIMING=1` 採 FF。使用 `make perf-coremark PROFILE=tiny` 可測試單核與 DCLS。
+
+**相容性**　Tiny 沿用原有 `M0_CONFIG=1` 的硬體設定。編號 0–3 保持不變，0 為相容模式，1/2/3 的 ASIC 預設 IBUF 分別為關閉、64 筆、256 筆。表中的 Small 是 [P4A1](docs/m0a/p456.md) 選配，設定 `M0_CONFIG=3, IBUF_ENTRIES=128, IBUF_COMPACT=1, IBUF_SUPPRESS=1`。雙路與 WRAP 也需另外啟用。
 
 ## M0A 效能與最高操作頻率
 

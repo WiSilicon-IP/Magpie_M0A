@@ -115,12 +115,14 @@ if __name__ == '__main__':
     group.add_argument("--p3", action="store_true", help="CPU plus AXI adapter and SRAM")
     group.add_argument('--p2', action='store_true', help='P2 indexing and payload comparison')
     group.add_argument('--p1', action='store_true', help='M0A latch and FF control runs')
-    parser.add_argument('--profile', choices={**DEPTH, **P1_DEPTH, **ALL})
+    parser.add_argument('--profile', choices={**DEPTH, **P1_DEPTH, **ALL, 'tiny': 0})
     parser.add_argument('--saif', action='store_true', help='recalculate SVT power from mapped.ddc and RTL SAIF')
     args = parser.parse_args()
     profiles = DEPTH
     if args.p1:
-        profiles = P1_DEPTH
+        # Keep the historical P1 sweep unchanged. Tiny has the p1small CPU
+        # and a dedicated SoC simulation without the burst bridge.
+        profiles = {'tiny': P1_DEPTH['p1small']} if args.profile == 'tiny' else P1_DEPTH
     elif args.p2:
         profiles = P2
     elif args.p3:

@@ -6,20 +6,20 @@ module magpie_m0_top #(
   // Shorten paths into the crossbar and register file on PYNQ-Z2.
   // Individual overrides still take precedence over the preset.
   parameter integer FPGA_TIMING = 0,
-  // 0 preserves the original SoC defaults. 1 Small, 2 Balanced, 3 Performance.
+  // 0 preserves the original SoC defaults. 1 legacy Small, 2 Balanced, 3 Performance, 4 Tiny.
   parameter integer M0_CONFIG = (FPGA_TIMING != 0) ? 1 : 0,
-  parameter integer LSU_EARLY = (M0_CONFIG == 1) ? 0 : 1,
+  parameter integer LSU_EARLY = (M0_CONFIG == 1 || M0_CONFIG == 4) ? 0 : 1,
   parameter integer MUL_CYCLES = 2,
   parameter integer DIV_EARLY = (M0_CONFIG == 0) ? 1 : 0,
   parameter integer ROM_FAST = 1,
-  parameter integer IBUF = (M0_CONFIG == 1) ? 0 : 1,
-  parameter integer FETCH_EARLY = (M0_CONFIG == 1) ? 1 : 2,
+  parameter integer IBUF = (M0_CONFIG == 1 || M0_CONFIG == 4) ? 0 : 1,
+  parameter integer FETCH_EARLY = (M0_CONFIG == 1 || M0_CONFIG == 4) ? 1 : 2,
   parameter integer IBUF_ENTRIES = 0, // auto-select depth from preset
   // Opt in to aligned AXI INCR refills. Preserve the single-beat presets.
   parameter integer I_BURST = 0,
-  parameter integer I_LINE_BYTES = (M0_CONFIG == 1) ? 16 : 32,
+  parameter integer I_LINE_BYTES = (M0_CONFIG == 1 || M0_CONFIG == 4) ? 16 : 32,
   parameter integer I_LINES = (M0_CONFIG == 3) ? 16 : 1,
-  parameter integer I_EARLY_RESTART = (M0_CONFIG == 1) ? 0 : 1,
+  parameter integer I_EARLY_RESTART = (M0_CONFIG == 1 || M0_CONFIG == 4) ? 0 : 1,
   parameter integer I_CACHE_SRAM = 0,
   // M0A ASIC profiles. Keep the original default and FPGA presets on FFs.
   parameter integer P1 = (M0_CONFIG != 0 && FPGA_TIMING == 0) ? 1 : 0,
@@ -58,7 +58,7 @@ module magpie_m0_top #(
   input  wire        nmi_i
 );
   generate
-    if ((M0_CONFIG < 0) || (M0_CONFIG > 3)) begin : g_invalid_config
+    if ((M0_CONFIG < 0) || (M0_CONFIG > 4)) begin : g_invalid_config
       rv32i_unsupported_config bad_profile ();
     end
   endgenerate
@@ -82,7 +82,7 @@ module magpie_m0_top #(
   // master：0 = CPU I、1 = CPU D、2 = DM system bus access（SBA）
   localparam integer IBUF_DEPTH = (IBUF_ENTRIES != 0) ? IBUF_ENTRIES :
       (P1 != 0 && M0_CONFIG == 3) ? 256 :
-      (M0_CONFIG == 3 && I_BURST == 0) ? 128 : (M0_CONFIG >= 2) ? 64 : 8;
+      (M0_CONFIG == 3 && I_BURST == 0) ? 128 : (M0_CONFIG == 2 || M0_CONFIG == 3) ? 64 : 8;
   localparam NM=3, NS=5, IDW=1, AW=32, DW=32, MIW=2, SIDW=3, SBW=4;
   localparam AXCK=8, SXCK=8, WCK=5, BCK=2, SBCK=2, RCK=6, SRCK=6;
 wire [NM*IDW-1:0] s_axi_awid;

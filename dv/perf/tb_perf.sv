@@ -13,7 +13,9 @@ module tb_perf;
   // No overrides in the default measurement. Keep the board preset
   // identical to the FPGA wrappers and change one knob for each ablation.
   magpie_m0_top
-`ifdef PERF_P5
+`ifdef PERF_TINY
+    #(.M0_CONFIG(4))
+`elsif PERF_P5
     #(.M0_CONFIG(3), .IBUF_ENTRIES(256), .IBUF_MODE(`P5_MODE),
       .IBUF_COMPACT(1), .IBUF_SUPPRESS(1),
       .I_BURST(1), .I_LINES(32), .I_SYNC_RAM(1), .I_WRAP(`P5_WRAP), .I_WAYS(`P5_WAYS),
@@ -92,6 +94,13 @@ module tb_perf;
     .i2c_scl_i(1'b1), .i2c_sda_i(1'b1), .i2c_scl_pull(), .i2c_sda_pull(),
     .dcls_err_o(dcls_err), .dcls_st_ok_o(), .dcls_selftest_i(1'b0), .dcls_err_clr_i(1'b0), .dcls_fi_i(1'b0),
     .tck_i(1'b0), .tms_i(1'b1), .tdi_i(1'b0), .tdo_o(), .nmi_i(1'b0));
+`ifdef PERF_TINY
+  initial begin
+    if (dut.IBUF || dut.I_BURST || dut.LSU_EARLY || dut.DIV_EARLY ||
+        dut.FETCH_EARLY != 1 || dut.MUL_CYCLES != 2 || !dut.RF_LATCH)
+      $fatal(1, "Unexpected ASIC Tiny configuration");
+  end
+`endif
   always #10 clk = ~clk;
   always @(posedge clk) begin
     if (reset_n && dcls_err) $fatal(1, "DCLS mismatch");

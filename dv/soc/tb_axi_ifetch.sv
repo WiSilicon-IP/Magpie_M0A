@@ -176,6 +176,12 @@ module tb_axi_ifetch #(parameter integer SYNC = 0);
     for (int k=0;k<4;k++) send_word(70+k,k==3,0,k==0);
     miss('h1004); // conflicting tag
     for (int k=0;k<4;k++) send_word(80+k,k==3,0,k==1);
+    // Late RLAST: drain the bad burst without installing its extra beat.
+    miss('h1040);
+    for (int k=0;k<4;k++) send_word(90+k,0,0,k==0);
+    send_word(94,1,0,0);
+    miss('h104c);
+    for (int k=0;k<4;k++) send_word(100+k,k==3,0,k==3);
     assert (done);
     $display("PASS AXI stalls, redirects, errors, flush, bypass and eviction");
     $finish;

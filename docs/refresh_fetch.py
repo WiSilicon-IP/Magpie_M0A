@@ -4,7 +4,6 @@
 import csv
 import sys
 from pathlib import Path
-from gen_design_report import DOCS, fetch_waves, save_svg
 
 FIELDS = 'mode cycle state pc ir hit fill row victim cexec iv ir_ready ia rv rr av araddr rvalid ra last fence tgt'.split()
 
@@ -33,6 +32,9 @@ def main(log):
         assert [int(r['ra'],16) for r in seq if r['rvalid']=='1'] == [
             ((16 if mode=='wrap' else 0) + 4*i) % 32 for i in range(8)]
         assert seq[9]['last']=='1' and seq[first+1]['state']=='3'
+    if "--check-only" in sys.argv:
+        return
+    from gen_design_report import DOCS, fetch_waves, save_svg
     with (Path(DOCS) / 'm0a/fetch.csv').open('w', newline='') as f:
         writer = csv.writer(f, lineterminator='\n')
         writer.writerow(FIELDS)
